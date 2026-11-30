@@ -25,7 +25,7 @@ import AskAboutLink from "@/components/ask/AskAboutLink";
 import { useMemo } from "react";
 
 import { useUserPreferences } from "@/components/providers";
-import { DataStateBanner, PageHeader } from "@/components/grc/Primitives";
+import { DataStateBanner, PageHeader, Panel } from "@/components/grc/Primitives";
 import { countLabel } from "@/lib/format";
 import {
   GRCDashboard,
@@ -37,6 +37,7 @@ import {
 } from "@/lib/grc";
 import { DASHBOARD_FINDING_LIMIT, grcDashboardPath, grcPath, useGRCQuery } from "@/lib/grc-client";
 import { grcScopeQuery, type GRCScope, useGRCScopeQueryState } from "@/lib/grc-scope";
+import type { VulnerabilitySummary } from "@/lib/vulnerabilities";
 
 const HOME_TREND_DAYS = 30;
 
@@ -296,9 +297,9 @@ export function SignalCoveragePanel({
   coverageBlindSpotCount: number;
   coveragePending: boolean;
   coverageSourceCount: number;
-  summary: GRCSummary;
+  summary?: GRCSummary;
 }) {
-  const healthySources = Math.max(0, summary.connectors - summary.stale_connectors);
+  const healthySources = Math.max(0, (summary?.connectors ?? 0) - (summary?.stale_connectors ?? 0));
   return (
     <section className="surface-panel p-6">
       <SectionHeader
@@ -311,9 +312,9 @@ export function SignalCoveragePanel({
           href="/integrations"
           icon={PlugZap}
           label="Integrations Reporting"
-          value={`${healthySources}/${summary.connectors}`}
-          detail={countLabel(summary.stale_connectors, "stale integration")}
-          tone={summary.stale_connectors > 0 ? "warning" : "success"}
+          value={summary ? `${healthySources}/${summary.connectors}` : "—"}
+          detail={summary ? countLabel(summary.stale_connectors, "stale integration") : "Waiting for integration data."}
+          tone={!summary ? "neutral" : summary.stale_connectors > 0 ? "warning" : "success"}
         />
         <CoverageRow
           href="/integrations"
@@ -355,6 +356,78 @@ export function SignalCoveragePanel({
   );
 }
 
+function VulnerabilityExposurePanel({ summary }: { summary?: VulnerabilitySummary | null }) {
+  const criticalAndHigh = (summary?.by_severity?.critical ?? 0) + (summary?.by_severity?.high ?? 0);
+  return (
+    <Panel
+      title="Vulnerability Exposure"
+      description="Scanner-reported records from every connected feed, tagged by source."
+      action={<Link href="/vulnerabilities" className="secondary-button inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[12px]">Open Vulnerabilities</Link>}
+    >
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div>
+          <div className="eyebrow">Open</div>
+          <div className="metric-value mt-1">{summary ? summary.open : "—"}</div>
+          <div className="mt-1 text-[12px] text-[var(--text-muted)]">
+            {summary ? `${summary.distinct_open_vulnerabilities} distinct vulnerabilities` : "No feed has delivered records yet."}
+          </div>
+        </div>
+        <div>
+          <div className="eyebrow">Critical and high</div>
+          <div className="metric-value mt-1">{summary ? criticalAndHigh : "—"}</div>
+          <div className="mt-1 text-[12px] text-[var(--text-muted)]">
+            {summary ? `${summary.by_severity?.critical ?? 0} critical` : "Onboard a feed to populate."}
+          </div>
+        </div>
+        <div>
+          <div className="eyebrow">Reported by several sources</div>
+          <div className="metric-value mt-1">{summary ? summary.multi_source_open : "—"}</div>
+          <div className="mt-1 text-[12px] text-[var(--text-muted)]">
+            {summary ? "Open records sharing a correlation key" : "Feeds populate this as they deliver."}
+          </div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function HomeGettingStarted() {
+  const steps = [
+    {
+      href: "/integrations?tab=available",
+      title: "Connect a source",
+      detail: "Cloud, SaaS, identity, and code connectors feed the graph.",
+    },
+    {
+      href: "/integrations?tab=vuln",
+      title: "Onboard a vulnerability feed",
+      detail: "Scanner output lands tagged by source on the Vulnerabilities page.",
+    },
+    {
+      href: "/risks",
+      title: "Review findings",
+      detail: "Risky states with an affected asset and a fix.",
+    },
+  ];
+  return (
+    <Panel title="Getting started" description="This deployment has no security data yet. Three steps light it up.">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {steps.map((step, index) => (
+          <Link
+            key={step.href}
+            href={step.href}
+            className="surface-panel group flex flex-col p-4 transition hover:border-[color:var(--border-strong)]"
+          >
+            <span className="eyebrow">Step {index + 1}</span>
+            <span className="mt-1 text-[13px] font-semibold text-[var(--text-primary)]">{step.title}</span>
+            <span className="mt-1 text-[12px] leading-5 text-[var(--text-muted)]">{step.detail}</span>
+          </Link>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
 export default function Home() {
   const { preferences } = useUserPreferences();
   const { tenantID, workspaceID } = useGRCScopeQueryState();
@@ -368,6 +441,12 @@ export default function Home() {
   );
   const inventoryQuery = useGRCQuery<GRCInventoryAssetsResponse>(paths.inventory);
   const trendsQuery = useGRCQuery<GRCTrends>(paths.trends);
+  // The vulnerability summary follows the same scope rule as the other Home
+  // reads: no read without an explicit tenant.
+  const vulnSummaryPath = workspaceID.trim() && !tenantID.trim()
+    ? null
+    : grcPath("/vulnerabilities/summary", { tenant_id: tenantID });
+  const vulnSummary = useGRCQuery<VulnerabilitySummary>(vulnSummaryPath);
 
   const data = dashboard.data;
   const summary = data?.summary;
@@ -426,65 +505,65 @@ export default function Home() {
           : dashboard.state === "loading" ? "Loading findings, assets, and integration health." : undefined}
       />
 
-      {data && summary && (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <OverviewTile
-              href="/risks"
-              icon={ShieldAlert}
-              hint="Risky states with an affected asset and a fix."
-              label="Open Findings"
-              value={summary.open_findings}
-              detail={`${summary.critical_findings} critical, ${summary.high_findings} high`}
-              tone={criticalAndHigh > 0 ? "danger" : summary.open_findings > 0 ? "warning" : "success"}
-            />
-            <OverviewTile
-              href="/inventory"
-              icon={Boxes}
-              hint="Cloud, SaaS, identity, and code in one graph."
-              label="Assets Tracked"
-              value={assets ? assets.total_assets : "—"}
-              detail={assets ? `${countLabel(assets.org_groups, "org group")} in scope` : "Loading asset inventory."}
-              tone="neutral"
-            />
-            <OverviewTile
-              href="/integrations"
-              icon={PlugZap}
-              hint="Stale integrations mean stale findings."
-              label="Integrations Connected"
-              value={summary.connectors}
-              detail={countLabel(summary.stale_connectors, "stale integration")}
-              tone={summary.stale_connectors > 0 ? "warning" : "success"}
-            />
-            <OverviewTile
-              href="/inventory"
-              icon={UserCheck}
-              hint="Unowned assets stall fixes. Target 90%+."
-              label="Owner Coverage"
-              value={assets ? `${assets.assigned_coverage_pct}%` : "—"}
-              detail={assets ? countLabel(assets.unassigned_assets, "asset") + " unowned" : "Loading asset inventory."}
-              tone={!assets ? "neutral" : assets.assigned_coverage_pct >= 90 ? "success" : assets.assigned_coverage_pct >= 70 ? "warning" : "danger"}
-            />
-          </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <OverviewTile
+          href="/risks"
+          icon={ShieldAlert}
+          hint="Risky states with an affected asset and a fix."
+          label="Open Findings"
+          value={summary?.open_findings ?? "—"}
+          detail={summary ? `${summary.critical_findings} critical, ${summary.high_findings} high` : "Waiting for findings data."}
+          tone={!summary ? "neutral" : criticalAndHigh > 0 ? "danger" : summary.open_findings > 0 ? "warning" : "success"}
+        />
+        <OverviewTile
+          href="/inventory"
+          icon={Boxes}
+          hint="Cloud, SaaS, identity, and code in one graph."
+          label="Assets Tracked"
+          value={assets ? assets.total_assets : "—"}
+          detail={assets ? `${countLabel(assets.org_groups, "org group")} in scope` : "Loading asset inventory."}
+          tone="neutral"
+        />
+        <OverviewTile
+          href="/integrations"
+          icon={PlugZap}
+          hint="Stale integrations mean stale findings."
+          label="Integrations Connected"
+          value={summary?.connectors ?? "—"}
+          detail={summary ? countLabel(summary.stale_connectors, "stale integration") : "Waiting for integration data."}
+          tone={!summary ? "neutral" : summary.stale_connectors > 0 ? "warning" : "success"}
+        />
+        <OverviewTile
+          href="/inventory"
+          icon={UserCheck}
+          hint="Unowned assets stall fixes. Target 90%+."
+          label="Owner Coverage"
+          value={assets ? `${assets.assigned_coverage_pct}%` : "—"}
+          detail={assets ? countLabel(assets.unassigned_assets, "asset") + " unowned" : "Loading asset inventory."}
+          tone={!assets ? "neutral" : assets.assigned_coverage_pct >= 90 ? "success" : assets.assigned_coverage_pct >= 70 ? "warning" : "danger"}
+        />
+      </div>
 
-          <ChangeStrip trends={trendsQuery.data ?? undefined} />
+      <ChangeStrip trends={trendsQuery.data ?? undefined} />
 
-          {(visibleSections.assetCoverage || visibleSections.signalCoverage) && (
-            <div className={`grid gap-4 ${visibleSections.assetCoverage && visibleSections.signalCoverage ? "lg:grid-cols-2" : ""}`}>
-              {visibleSections.assetCoverage && (
-                <AssetCoveragePanel assets={assets} pending={inventoryQuery.loading} />
-              )}
-              {visibleSections.signalCoverage && (
-                <SignalCoveragePanel
-                  coverageBlindSpotCount={coverageBlindSpotCount}
-                  coveragePending={coveragePending}
-                  coverageSourceCount={coverageSourceCount}
-                  summary={summary}
-                />
-              )}
-            </div>
+      {!data && !dashboard.loading && <HomeGettingStarted />}
+
+      <VulnerabilityExposurePanel summary={vulnSummary.data} />
+
+      {(visibleSections.assetCoverage || visibleSections.signalCoverage) && (
+        <div className={`grid gap-4 ${visibleSections.assetCoverage && visibleSections.signalCoverage ? "lg:grid-cols-2" : ""}`}>
+          {visibleSections.assetCoverage && (
+            <AssetCoveragePanel assets={assets} pending={inventoryQuery.loading} />
           )}
-        </>
+          {visibleSections.signalCoverage && (
+            <SignalCoveragePanel
+              coverageBlindSpotCount={coverageBlindSpotCount}
+              coveragePending={coveragePending}
+              coverageSourceCount={coverageSourceCount}
+              summary={summary}
+            />
+          )}
+        </div>
       )}
     </div>
   );

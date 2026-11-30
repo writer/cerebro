@@ -47,6 +47,7 @@ const inventoryPath = (scope: Record<string, string> = {}) =>
   grcPath("/grc/inventory/assets", { surface: "asset", page_size: 1, ...scope });
 const trendsPath = (scope: Record<string, string> = {}) =>
   grcPath("/grc/trends", { interval: "day", days: 30, ...scope });
+const vulnPath = (tenantID = "") => grcPath("/vulnerabilities/summary", { tenant_id: tenantID });
 
 const dashboardSummary = {
   open_findings: 4,
@@ -116,6 +117,7 @@ describe("Security overview", () => {
       coveragePath(),
       inventoryPath(),
       trendsPath(),
+      vulnPath(),
     ]);
   });
 
@@ -136,6 +138,7 @@ describe("Security overview", () => {
       coveragePath({ tenant_id: "tenant-a" }),
       inventoryPath({ tenant_id: "tenant-a" }),
       trendsPath({ tenant_id: "tenant-a" }),
+      vulnPath("tenant-a"),
     ]);
   });
 
@@ -156,6 +159,7 @@ describe("Security overview", () => {
       coveragePath(scopeA),
       inventoryPath(scopeA),
       trendsPath(scopeA),
+      vulnPath("tenant-a"),
     ]);
 
     mocks.useGRCQuery.mockClear();
@@ -175,6 +179,7 @@ describe("Security overview", () => {
       coveragePath(scopeB),
       inventoryPath(scopeB),
       trendsPath(scopeB),
+      vulnPath("tenant-a"),
     ]);
   });
 
@@ -199,13 +204,16 @@ describe("Security overview", () => {
       root.render(<Home />);
     });
 
-    expect(mocks.useGRCQuery).toHaveBeenCalledTimes(4);
-    for (const [path] of mocks.useGRCQuery.mock.calls) {
+    expect(mocks.useGRCQuery).toHaveBeenCalledTimes(5);
+    const [calls] = [mocks.useGRCQuery.mock.calls];
+    for (const path of calls.slice(0, 4).map(([value]) => value as string)) {
       expect(path).toContain("tenant_id=tenant-a");
       expect(path).toContain("workspace_id=workspace-b");
     }
+    expect(calls[4][0]).toContain("tenant_id=tenant-a");
+    expect(calls[4][0]).not.toContain("workspace_id");
     expect(container.textContent).toContain("Graph data access unavailable");
-    expect(container.textContent).not.toContain("Asset Coverage");
+    expect(container.textContent).toContain("Waiting for findings data.");
   });
 
   it("does not issue Home reads for a workspace without an explicit tenant", async () => {
@@ -220,7 +228,7 @@ describe("Security overview", () => {
       root.render(<Home />);
     });
 
-    expect(mocks.useGRCQuery.mock.calls.map(([path]) => path)).toEqual([null, null, null, null]);
+    expect(mocks.useGRCQuery.mock.calls.map(([path]) => path)).toEqual([null, null, null, null, null]);
     expect(container.textContent).toContain("Select a tenant before loading a workspace.");
   });
 
