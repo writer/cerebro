@@ -50,7 +50,7 @@ RUN --mount=type=cache,id=cerebro-rust-only-cargo-registry,target=/usr/local/car
       /out/organizational-graph-e2e && \
     install -Dm0755 "${action_ledger_test}" /out/action-ledger-live-test
 
-FROM alpine:3.24 AS organizational-catalog
+FROM alpine:3.25 AS organizational-catalog
 COPY --from=source /src/internal/connectorcatalog/catalog /app/internal/connectorcatalog/catalog
 COPY --from=source /src/sources /app/sources
 RUN find /app/sources -mindepth 2 -type f ! -name catalog.yaml -delete

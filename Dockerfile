@@ -61,7 +61,7 @@ RUN --mount=type=cache,id=cerebro-cargo-registry,target=/usr/local/cargo/registr
     cp /app/target/release/source_worker /out/source_worker && \
     cp /app/target/release/cerebro-platform /out/cerebro-platform
 
-FROM alpine:3.24 AS organizational-catalog
+FROM alpine:3.25 AS organizational-catalog
 COPY internal/connectorcatalog/catalog /app/internal/connectorcatalog/catalog
 COPY sources /app/sources
 RUN find /app/sources -mindepth 2 -type f ! -name catalog.yaml -delete
