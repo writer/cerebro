@@ -192,6 +192,13 @@ export const finishOidcLogin = async (
     if (error instanceof client.AuthorizationResponseError && error.error === "access_denied") {
       throw new LoginError("access_denied", "The identity provider denied the sign-in.");
     }
+    // Library error kinds and OAuth error codes name the failed check (state,
+    // nonce, PKCE, JWKS, client auth) without exposing transaction material.
+    console.warn("oidc token exchange failed", {
+      kind: error instanceof Error ? error.constructor.name : typeof error,
+      code: (error as { code?: string } | null)?.code,
+      oauth_error: (error as { error?: string } | null)?.error,
+    });
     throw new LoginError("invalid_response", "The identity provider response could not be validated.");
   }
   const claims = tokens.claims();
