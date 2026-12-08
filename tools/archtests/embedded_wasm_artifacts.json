@@ -20,56 +20,56 @@
     {
       "name": "sourcecoverage-evaluator",
       "path": "internal/sourcecoverage/evaluator.wasm",
-      "sha256": "c75ec4e8058290928e3064fbead877b3f9a4f0666fd858b73b7b832ff10e787c",
-      "size_bytes": 150666,
+      "sha256": "62b84b1faab2589a8daa593cf8d2a5840fa2b95f4fed2675c003c7f085ae529c",
+      "size_bytes": 150585,
       "max_size_bytes": 175000,
       "abi_version": 1
     },
     {
       "name": "panopticon-resource-extractor",
       "path": "internal/sourceprojection/panopticonresources.wasm",
-      "sha256": "b6267ff1b957dcd750099e8cedbf6d109019127b141c4664c07b5d9b5ea76f99",
-      "size_bytes": 134512,
+      "sha256": "c9385352c91f5c20919325d6e2eca2ee2f96f41d9293eeb6801990c8ac9ad836",
+      "size_bytes": 134553,
       "max_size_bytes": 160000,
       "abi_version": 2
     },
     {
       "name": "mitre-context-evaluator",
       "path": "internal/mitre/evaluator.wasm",
-      "sha256": "f20a62d247c2ae494ef9ce7c128ca7d1b8bf8f2b30ea02e9bdb6bfc9104f0026",
-      "size_bytes": 738188,
+      "sha256": "ff681993c372e5562ab9d4cc5f67ec2d685fb32b134a2c5e8b210cc5a159fb7f",
+      "size_bytes": 738281,
       "max_size_bytes": 800000,
       "abi_version": 1
     },
     {
       "name": "sourceruntime-event-admission",
       "path": "internal/sourceruntime/eventadmission/eventadmission.wasm",
-      "sha256": "a4ae94649e42247480f8dbc9da4d26163e8d5a1de356e841b64c8a2d2754a6ec",
-      "size_bytes": 262502,
+      "sha256": "bd1b0afa333d438eb8c23495e5a8355d1f2cac1924af4124507b220759963e9b",
+      "size_bytes": 262444,
       "max_size_bytes": 265000,
       "abi_version": 2
     },
     {
       "name": "sourceruntime-record-kernel",
       "path": "internal/sourceruntime/recordkernel/recordkernel.wasm",
-      "sha256": "7a83481aef0cf123815737ab2afddfaafaeee2c8fe718e08edb59ed8635784b5",
-      "size_bytes": 168738,
+      "sha256": "f6a6fdcd9680a6cf144fbedc5fb35e57eaf49cfbfc659876731804de11414876",
+      "size_bytes": 168657,
       "max_size_bytes": 200000,
       "abi_version": 1
     },
     {
       "name": "finding-rule-evaluator",
       "path": "internal/findings/findingrule.wasm",
-      "sha256": "1b04967b941203f455d7a4dec3235e99c4f7938046cc02aae040d75f3d8e01a5",
-      "size_bytes": 247348,
+      "sha256": "0e03676e6f20791af9b7b29f27703cd598742e6402e4dc6ddef24e8567fa0ef0",
+      "size_bytes": 247339,
       "max_size_bytes": 250000,
       "abi_version": 1
     },
     {
       "name": "security-path-evaluator",
       "path": "internal/securitypathdelta/evaluator.wasm",
-      "sha256": "534a617d9eedc4581b21983af64e057c62b818f3cbad84d4fb1c904be249df48",
-      "size_bytes": 345933,
+      "sha256": "def243d9df53c7a2ace2a7aec1484d59e08d3977e7ef148f607273fd34ece288",
+      "size_bytes": 345924,
       "max_size_bytes": 400000,
       "abi_version": 1
     }
