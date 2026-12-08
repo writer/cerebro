@@ -20,6 +20,12 @@ export async function GET(request: NextRequest) {
   try {
     tx = await openTransaction(sealed, secret);
   } catch (error) {
+    // TransactionError messages are static strings; the expired flag separates
+    // TTL expiry from a cookie that failed to decrypt or verify.
+    console.warn("sso login transaction failed", {
+      expired: error instanceof TransactionError && error.expired,
+      message: error instanceof Error ? error.message : undefined,
+    });
     return loginErrorRedirect(origin, error instanceof TransactionError && error.expired ? "expired" : "invalid_response");
   }
 

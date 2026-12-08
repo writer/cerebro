@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LoginTransaction } from "./tx";
-import { DEFAULT_SSO_POLICY, type AssertedIdentity, type DirectoryUser, type SSOConnection, type SSOSessionCreate } from "./types";
+import { DEFAULT_SSO_POLICY, LoginError, type AssertedIdentity, type DirectoryUser, type SSOConnection, type SSOSessionCreate } from "./types";
 
 const api = vi.hoisted(() => ({
   lookup: null as DirectoryUser | null,
@@ -38,7 +38,7 @@ vi.mock("./policy", () => ({
 
 vi.mock("./session", () => ({ clearSsoSessionCache: vi.fn() }));
 
-const { clientIpFrom, finishLogin } = await import("./finish");
+const { clientIpFrom, finishLogin, loginFailureResponse } = await import("./finish");
 
 const ORIGIN = "https://cerebro.example.com";
 
@@ -216,6 +216,38 @@ describe("directory refusals fail the login without a session", () => {
     api.lookup = directoryUser();
     api.sessionError = { status: 403, code };
     expectGenericDenial(await finish(identity()));
+  });
+});
+
+describe("loginFailureResponse logging", () => {
+  it("logs the failure code and static detail, then redirects with the code", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const response = await loginFailureResponse(ORIGIN, tx, new LoginError("invalid_response", "The identity provider response could not be validated."));
+      expect(warn).toHaveBeenCalledWith("sso login failed", {
+        code: "invalid_response",
+        detail: "The identity provider response could not be validated.",
+        connection: "conn-1",
+      });
+      expect(new URL(response.headers.get("location") ?? "").searchParams.get("error")).toBe("invalid_response");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("logs unknown failures as misconfigured without a detail", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const response = await loginFailureResponse(ORIGIN, tx, new TypeError("network down"));
+      expect(warn).toHaveBeenCalledWith("sso login failed", {
+        code: "misconfigured",
+        detail: undefined,
+        connection: "conn-1",
+      });
+      expect(new URL(response.headers.get("location") ?? "").searchParams.get("error")).toBe("misconfigured");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

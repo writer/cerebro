@@ -34,6 +34,10 @@ export async function POST(request: NextRequest) {
   try {
     tx = await openTransaction(sealed, secret);
   } catch (error) {
+    console.warn("sso login transaction failed", {
+      expired: error instanceof TransactionError && error.expired,
+      message: error instanceof Error ? error.message : undefined,
+    });
     return loginErrorRedirect(origin, error instanceof TransactionError && error.expired ? "expired" : "invalid_response");
   }
 

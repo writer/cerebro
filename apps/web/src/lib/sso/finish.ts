@@ -120,6 +120,13 @@ const recordTestResult = async (connection: Pick<SSOConnection, "id">, tx: Login
 /** Failure before or during protocol validation: tests record the failure, normal logins go back to /login. */
 export const loginFailureResponse = async (origin: string, tx: LoginTransaction, error: unknown) => {
   const code: LoginErrorCode = error instanceof LoginError ? error.code : "misconfigured";
+  // LoginError messages are static strings, so logging them names the failed
+  // check without exposing identity or transaction material.
+  console.warn("sso login failed", {
+    code,
+    detail: error instanceof LoginError ? error.message : undefined,
+    connection: tx.connectionId,
+  });
   if (tx.test) {
     const detail = error instanceof LoginError ? error.message : "Login could not be completed.";
     await recordTestResult({ id: tx.connectionId }, tx, false, detail);
