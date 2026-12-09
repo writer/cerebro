@@ -1,3 +1,5 @@
+import { createHash } from "crypto";
+
 import * as client from "openid-client";
 
 import { isDevelopment, ssoRoutes } from "./config";
@@ -169,10 +171,10 @@ export const finishOidcLogin = async (
   checks: OidcCallbackChecks,
 ): Promise<AssertedIdentity> => {
   const oidc = requireOidc(connection);
+  const clientSecret = await resolveSecretRef(oidc.clientSecretRef).catch((error: unknown) => mapSetupError(error));
   let config: client.Configuration;
   try {
     const metadata = await discoverIssuer(oidc.issuer);
-    const clientSecret = await resolveSecretRef(oidc.clientSecretRef);
     config = configurationFor(metadata, oidc, chooseClientAuth(metadata, clientSecret));
   } catch (error) {
     return mapSetupError(error);
@@ -194,10 +196,17 @@ export const finishOidcLogin = async (
     }
     // Library error kinds and OAuth error codes name the failed check (state,
     // nonce, PKCE, JWKS, client auth) without exposing transaction material.
+    // The challenge cause carries the response status and the IdP's
+    // WWW-Authenticate scheme/params; the secret fingerprint is a one-way
+    // SHA-256 prefix for comparing the resolved value against the deployment's
+    // source of truth, never the value itself.
     console.warn("oidc token exchange failed", {
       kind: error instanceof Error ? error.constructor.name : typeof error,
       code: (error as { code?: string } | null)?.code,
       oauth_error: (error as { error?: string } | null)?.error,
+      status: (error as { response?: Response } | null)?.response?.status,
+      challenges: error instanceof client.WWWAuthenticateChallengeError ? error.cause : undefined,
+      secret_fingerprint: createHash("sha256").update(clientSecret).digest("hex").slice(0, 12),
     });
     throw new LoginError("invalid_response", "The identity provider response could not be validated.");
   }
