@@ -75,9 +75,14 @@ export const chooseIdTokenAlg = (supported: readonly string[] | undefined) => {
 
 export const chooseClientAuth = (metadata: client.ServerMetadata, clientSecret: string): client.ClientAuth => {
   const methods = metadata.token_endpoint_auth_methods_supported;
+  // Prefer client_secret_post when the server advertises it. RFC 6749 §2.3.1
+  // requires basic-auth credentials to be form-urlencoded before the base64
+  // encoding, and servers that compare the raw secret (Okta does) reject the
+  // encoded form when the secret contains reserved characters like - or _.
+  // A body field is decoded by standard form parsing, so the secret arrives as-is.
+  if (methods?.includes("client_secret_post")) return client.ClientSecretPost(clientSecret);
   if (!methods || methods.length === 0 || methods.includes("client_secret_basic")) return client.ClientSecretBasic(clientSecret);
-  if (methods.includes("client_secret_post")) return client.ClientSecretPost(clientSecret);
-  throw new LoginError("misconfigured", "The identity provider does not support client_secret_basic or client_secret_post.");
+  throw new LoginError("misconfigured", "The identity provider does not support client_secret_post or client_secret_basic.");
 };
 
 const configurationFor = (metadata: client.ServerMetadata, oidc: SSOOidcConfig, auth: client.ClientAuth) => {

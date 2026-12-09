@@ -113,6 +113,35 @@ describe("finishOidcLogin", () => {
     expect(idp.tokenRequests[0].get("redirect_uri")).toBe(`${ORIGIN}/api/auth/oidc/callback`);
   });
 
+  it("authenticates with client_secret_post when the server advertises it", async () => {
+    idp.idToken = await issueIdToken();
+    setOidcDiscoveryForTests(async () => ({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      jwks_uri: `${ISSUER}/jwks`,
+      id_token_signing_alg_values_supported: ["RS256"],
+      token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
+    }));
+    await finishOidcLogin(connection, ORIGIN, "?code=abc&state=expected-state", checks);
+    expect(idp.tokenRequests[0].get("client_id")).toBe(CLIENT_ID);
+    expect(idp.tokenRequests[0].get("client_secret")).toBe("client-secret");
+  });
+
+  it("keeps client_secret_basic when the server does not advertise post", async () => {
+    idp.idToken = await issueIdToken();
+    setOidcDiscoveryForTests(async () => ({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      jwks_uri: `${ISSUER}/jwks`,
+      id_token_signing_alg_values_supported: ["RS256"],
+      token_endpoint_auth_methods_supported: ["client_secret_basic"],
+    }));
+    await finishOidcLogin(connection, ORIGIN, "?code=abc&state=expected-state", checks);
+    expect(idp.tokenRequests[0].get("client_secret")).toBeNull();
+  });
+
   it("rejects a state mismatch before calling the token endpoint", async () => {
     idp.idToken = await issueIdToken();
     expect(await loginErrorCode(finishOidcLogin(connection, ORIGIN, "?code=abc&state=attacker-state", checks))).toBe("invalid_response");
