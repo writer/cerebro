@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useMemo } from "react";
 
-import IdentityContractPanel from "@/components/identity/IdentityContractPanel";
 import StatusPanel from "@/components/StatusPanel";
 import { PageHeader, Panel } from "@/components/grc/Primitives";
 import { tagSlug } from "@/lib/openapi";
@@ -12,7 +11,6 @@ import { useOpenApi } from "@/lib/openapi-store";
 const developerLinks = [
   { label: "Agent Platform", href: "/developer/agents", description: "Provenance principles for runtimes and evals." },
   { label: "Audit Events", href: "/developer/audit", description: "Search actions by actor, resource, or outcome." },
-  { label: "Identity Contract", href: "/developer/identity", description: "Current user and write-stamp fields." },
   { label: "Security Producers", href: "/developer/producers", description: "Sources producing security evidence." },
   { label: "Risk Model", href: "/developer/scoring", description: "How assets and attack paths are scored." },
   { label: "Ask Evals", href: "/developer/evals", description: "Local Ask quality evals and rubric outcomes." },
@@ -36,8 +34,6 @@ export default function DeveloperPage() {
       />
 
       <StatusPanel />
-
-      <IdentityContractPanel compact />
 
       <Panel title="Developer Utilities">
         <div className="grid gap-3 lg:grid-cols-2">
