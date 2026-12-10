@@ -126,8 +126,10 @@ export default function CerebroAgentPanel() {
     activeTurnId,
     agentMode,
     clearThread,
+    dismissLauncher,
     draft,
     isOpen,
+    launcherDismissed,
     images,
     openAgent,
     pageContext,
@@ -159,26 +161,39 @@ export default function CerebroAgentPanel() {
     }
   };
 
+  if (launcherDismissed) return null;
+
   if (!isOpen) {
     return (
-      <button
-        type="button"
-        onClick={() => openAgent()}
-        className={`agent-surface agent-launcher fixed bottom-5 right-5 z-40 hidden items-center gap-3 rounded-lg border border-slate-200 bg-white text-left shadow-[0_18px_45px_rgba(15,23,42,0.15)] transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-[0_22px_55px_rgba(15,23,42,0.18)] sm:flex ${quietLauncher ? "w-[58px] justify-center px-2.5 py-2.5" : "w-[234px] px-3 py-3"}`}
-        aria-label="Open Ask"
-        title={quietLauncher ? `Ask about ${pageContext.routeLabel ?? "this page"}` : undefined}
-      >
-        <span className={`grid shrink-0 place-items-center rounded-md border border-slate-200 bg-slate-950 text-white ${quietLauncher ? "h-9 w-9" : "h-10 w-10"}`}>
-          {activeTurn ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquare className="h-4 w-4" />}
-        </span>
-        <span className={quietLauncher ? "sr-only" : "min-w-0 flex-1 max-sm:sr-only"}>
-          <span className="block text-[14px] font-semibold text-slate-950">Ask</span>
-          <span className="mt-0.5 block truncate text-[12px] text-slate-500">
-            {activeTurn ? "Working" : pageContext.routeLabel ?? "Ask about current data"}
+      <div className="group fixed bottom-5 right-5 z-40 hidden sm:block">
+        <button
+          type="button"
+          onClick={() => openAgent()}
+          className={`agent-surface agent-launcher flex items-center gap-3 rounded-lg border border-slate-200 bg-white text-left shadow-[0_18px_45px_rgba(15,23,42,0.15)] transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-[0_22px_55px_rgba(15,23,42,0.18)] ${quietLauncher ? "w-[58px] justify-center px-2.5 py-2.5" : "w-[234px] px-3 py-3"}`}
+          aria-label="Open Ask"
+          title={quietLauncher ? `Ask about ${pageContext.routeLabel ?? "this page"}` : undefined}
+        >
+          <span className={`grid shrink-0 place-items-center rounded-md border border-slate-200 bg-slate-950 text-white ${quietLauncher ? "h-9 w-9" : "h-10 w-10"}`}>
+            {activeTurn ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquare className="h-4 w-4" />}
           </span>
-        </span>
-        {!quietLauncher && <ArrowUpRight className="h-4 w-4 text-slate-400 max-sm:hidden" />}
-      </button>
+          <span className={quietLauncher ? "sr-only" : "min-w-0 flex-1 max-sm:sr-only"}>
+            <span className="block text-[14px] font-semibold text-slate-950">Ask</span>
+            <span className="mt-0.5 block truncate text-[12px] text-slate-500">
+              {activeTurn ? "Working" : pageContext.routeLabel ?? "Ask about current data"}
+            </span>
+          </span>
+          {!quietLauncher && <ArrowUpRight className="h-4 w-4 text-slate-400 max-sm:hidden" />}
+        </button>
+        <button
+          type="button"
+          onClick={dismissLauncher}
+          className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full border border-slate-200 bg-white text-slate-400 opacity-0 shadow-md transition hover:text-slate-700 focus:opacity-100 group-hover:opacity-100"
+          aria-label="Hide Ask"
+          title="Hide Ask"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
     );
   }
 

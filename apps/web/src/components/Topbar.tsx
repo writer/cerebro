@@ -402,7 +402,7 @@ export default function Topbar() {
       )}
 
       {showIdentity && (
-        <div className="surface-raised absolute right-6 top-16 z-50 mt-1 w-[300px] p-4">
+        <div className="surface-raised absolute right-6 top-16 z-50 mt-1 max-h-[calc(100vh-6rem)] w-[300px] overflow-y-auto p-4">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[14px] font-semibold text-[var(--text-primary)]">
               {identity.initials}

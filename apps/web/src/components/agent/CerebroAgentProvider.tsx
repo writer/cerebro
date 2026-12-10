@@ -49,6 +49,9 @@ type OpenAgentOptions = {
 type CerebroAgentContextValue = {
   isOpen: boolean;
   setOpen: (value: boolean) => void;
+  /** The launcher bubble is fully hidden until something opens the agent again. */
+  launcherDismissed: boolean;
+  dismissLauncher: () => void;
   draft: string;
   setDraft: (value: string) => void;
   images: AskImageAttachment[];
@@ -69,6 +72,17 @@ type CerebroAgentContextValue = {
 };
 
 const CerebroAgentContext = createContext<CerebroAgentContextValue | undefined>(undefined);
+
+const AGENT_LAUNCHER_DISMISSED_KEY = "cerebro-agent-launcher-dismissed";
+
+const persistLauncherDismissed = (dismissed: boolean) => {
+  try {
+    if (dismissed) window.localStorage.setItem(AGENT_LAUNCHER_DISMISSED_KEY, "1");
+    else window.localStorage.removeItem(AGENT_LAUNCHER_DISMISSED_KEY);
+  } catch {
+    // Storage unavailable (private mode, test env): dismissal stays in-memory only.
+  }
+};
 
 // Shared Ask links carry their question in ask_q, since pages already use q for search.
 const sharedAskQuestion = (): string => {
@@ -150,7 +164,33 @@ const mergeContext = (
 
 export function CerebroAgentProvider({ children }: { children: React.ReactNode }) {
   const { apiKey } = useApiKey();
-  const [isOpen, setOpen] = useState(() => sharedAskQuestion().length > 0);
+  const [isOpen, setOpenState] = useState(() => sharedAskQuestion().length > 0);
+  const [launcherDismissed, setLauncherDismissed] = useState(false);
+
+  useEffect(() => {
+    try {
+      // Reading persisted UI state after mount is the point of this effect.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLauncherDismissed(window.localStorage.getItem(AGENT_LAUNCHER_DISMISSED_KEY) === "1");
+    } catch {
+      // Storage unavailable: launcher stays visible.
+    }
+  }, []);
+
+  // Any path that opens the agent (Ask links, command palette, submit) revives a dismissed launcher.
+  const setOpen = useCallback((value: boolean) => {
+    setOpenState(value);
+    if (value) {
+      setLauncherDismissed(false);
+      persistLauncherDismissed(false);
+    }
+  }, []);
+
+  const dismissLauncher = useCallback(() => {
+    setOpenState(false);
+    setLauncherDismissed(true);
+    persistLauncherDismissed(true);
+  }, []);
   const [draft, setDraft] = useState(sharedAskQuestion);
   const [readiness, setReadiness] = useState<AskAgentReadiness | null>(null);
   const [readinessLoading, setReadinessLoading] = useState(true);
@@ -304,7 +344,7 @@ export function CerebroAgentProvider({ children }: { children: React.ReactNode }
         setActiveTurnId(null);
       }
     },
-    [agentMode, apiKey, history],
+    [agentMode, apiKey, history, setOpen],
   );
 
   const openAgent = useCallback(
@@ -324,7 +364,7 @@ export function CerebroAgentProvider({ children }: { children: React.ReactNode }
         }
       }
     },
-    [runAgent],
+    [runAgent, setOpen],
   );
 
   const retryTurn = useCallback(
@@ -371,6 +411,8 @@ export function CerebroAgentProvider({ children }: { children: React.ReactNode }
     () => ({
       isOpen,
       setOpen,
+      launcherDismissed,
+      dismissLauncher,
       draft,
       setDraft,
       images,
@@ -393,15 +435,18 @@ export function CerebroAgentProvider({ children }: { children: React.ReactNode }
       activeTurnId,
       agentMode,
       clearThread,
+      dismissLauncher,
       draft,
       isOpen,
       images,
+      launcherDismissed,
       openAgent,
       pageContext,
       readiness,
       readinessLoading,
       retryTurn,
       runAgent,
+      setOpen,
       stopActiveTurn,
       submitDraft,
       turns,
