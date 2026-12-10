@@ -229,4 +229,16 @@ describe("oidcEndSessionUrl", () => {
     }));
     expect(await oidcEndSessionUrl(connection, ORIGIN, "the-id-token")).toBeNull();
   });
+
+  it("skips the IdP hop for Okta issuers when no hint is available", async () => {
+    discoverWithLogout();
+    const oktaConnection: SSOConnection = {
+      ...connection,
+      oidc: { ...connection.oidc!, issuer: "https://writer.okta.com/oauth2/default" },
+    };
+    // A session without the hint cookie would land on Okta's 400 page — local logout instead.
+    expect(await oidcEndSessionUrl(oktaConnection, ORIGIN)).toBeNull();
+    // With a hint the RP-initiated logout still builds normally.
+    expect(await oidcEndSessionUrl(oktaConnection, ORIGIN, "the-id-token")).toContain("id_token_hint=the-id-token");
+  });
 });
