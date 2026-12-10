@@ -256,9 +256,21 @@ export const finishOidcLogin = async (
   return { identity: { subject: claims.sub, email: email.toLowerCase(), name, groups }, idToken: tokens.id_token };
 };
 
+/** Okta rejects RP-initiated logout without id_token_hint; other IdPs accept a hint-less request. */
+const idTokenHintRequired = (issuer: string) => {
+  try {
+    return /\.okta(preview)?\.com$/.test(new URL(issuer).hostname);
+  } catch {
+    return false;
+  }
+};
+
 /** RP-initiated logout URL, or null when the IdP does not advertise end_session_endpoint. Okta 400s without id_token_hint. */
 export const oidcEndSessionUrl = async (connection: SSOConnection, origin: string, idTokenHint?: string): Promise<string | null> => {
   if (connection.protocol !== "oidc" || !connection.oidc) return null;
+  // Sessions minted before the hint cookie existed (and SAML logins, which carry no ID token) would
+  // hit Okta's 400 page — better to end only the local session than to strand the browser there.
+  if (!idTokenHint && idTokenHintRequired(connection.oidc.issuer)) return null;
   try {
     const metadata = await discoverIssuer(connection.oidc.issuer);
     if (!metadata.end_session_endpoint) return null;
