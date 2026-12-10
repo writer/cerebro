@@ -11,14 +11,19 @@ import { countLabel } from "@/lib/format";
 import type { GRCDashboard } from "@/lib/grc";
 import { DASHBOARD_FINDING_LIMIT, grcDashboardPath, grcPath, useGRCQuery } from "@/lib/grc-client";
 import { currentUserConfidenceLabel, identityPosture } from "@/lib/identity";
-import { currentUserWriteFieldForPath } from "@/lib/identity-write-stamp";
 import { buildNotifications, notificationReadStorageKey, notificationSignatures, reportRunNotifications, unreadNotifications, type NotificationIntent } from "@/lib/notifications";
-import { authorizationRoleLabelsForUser, effectiveAuthorizationPermissionsForUser } from "@/lib/rbac";
+import { authorizationRoleLabelsForUser } from "@/lib/rbac";
 import type { ReportRunListResponse } from "@/lib/report-schedules";
 import { usePopoverDismissal } from "@/lib/use-popover-dismissal";
 import { HOME_SECTION_IDS, HOME_SECTION_LABELS, userPreferencesShareURL, type DisplayDensity, type ThemePreference, type UserPreferences } from "@/lib/user-preferences";
 
-const displayValues = (values: string[] | undefined) => values?.filter(Boolean).join(", ") || "—";
+const roleLabel = (role: string) =>
+  role
+    .replace(/^cerebro\./, "")
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ") || role;
 
 const NOTIFICATIONS_READ_EVENT = "cerebro-notifications-read";
 
@@ -109,17 +114,11 @@ export default function Topbar() {
     loading: !identityHydrated || userLoading,
     user: identityHydrated ? user : null,
   });
-  const effectivePermissions = effectiveAuthorizationPermissionsForUser(user);
   const recognizedRoles = authorizationRoleLabelsForUser(user);
   const authLabel = serverAuthConfigured ? "Server auth" : apiKey ? "API key" : "No API key";
-  const apiKeyPosture = canUseClientKey ? (apiKey ? "Client key present" : "No client key") : "Server-managed";
   const runtimeHealthy = Boolean(connected && identity.state === "resolved");
   const runtimeWarning = !runtimeHealthy;
   const identityAttention = Boolean(user?.conflicts?.length || user?.warnings?.length || user?.confidence === "unverified");
-  const writeStampRows = [
-    { label: "Asset report create", path: "grc/inventory/asset-reports" },
-    { label: "Asset report triage", path: "grc/inventory/asset-reports/{id}/triage" },
-  ];
   const preferenceStatus = preferencesSaving
     ? "Saving..."
     : preferencesError
@@ -403,41 +402,29 @@ export default function Topbar() {
       )}
 
       {showIdentity && (
-        <div className="surface-raised absolute right-6 top-16 z-50 mt-1 w-[380px] p-4">
-          <div className="flex items-start gap-3 border-b border-[color:var(--border)] pb-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[13px] font-semibold text-[var(--text-primary)]">
+        <div className="surface-raised absolute right-6 top-16 z-50 mt-1 w-[300px] p-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[14px] font-semibold text-[var(--text-primary)]">
               {identity.initials}
             </div>
             <div className="min-w-0">
               <div className="truncate text-[14px] font-semibold text-[var(--text-primary)]">{identity.displayName}</div>
-              <div className="mt-0.5 truncate text-[12px] text-[var(--text-muted)]">{identity.sourceLabel}</div>
+              {user?.email && <div className="mt-0.5 truncate text-[12px] text-[var(--text-muted)]">{user.email}</div>}
             </div>
-            <span className={`ml-auto mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${identity.tone === "success" ? "bg-emerald-500" : identity.tone === "warning" ? "bg-amber-500" : "bg-slate-400"}`} />
           </div>
 
-          <div className="mt-3 grid gap-2 text-[12px]">
-            {[
-              ["Actor", identity.actor || "Not resolved"],
-              ["Actor label", user?.actorLabel ?? "—"],
-              ["Email", user?.email ?? "—"],
-              ["Username", user?.username ?? "—"],
-              ["Subject", user?.subject ?? "—"],
-              ["Provider", user?.provider ?? "—"],
-              ["Confidence", user ? currentUserConfidenceLabel(user.confidence) : "—"],
-              ["Groups", displayValues(user?.entitlements?.groups)],
-              ["Roles", displayValues(user?.entitlements?.roles)],
-              ["RBAC roles", displayValues(recognizedRoles)],
-              ["Permissions", displayValues(effectivePermissions)],
-              ["Scopes", displayValues(user?.entitlements?.scopes)],
-              ["Auth mode", authLabel],
-              ["API key posture", apiKeyPosture],
-            ].map(([label, value]) => (
-              <div key={label} className="flex items-start justify-between gap-4">
-                <span className="text-[var(--text-muted)]">{label}</span>
-                <span className="max-w-[65%] break-words text-right font-mono text-[var(--text-secondary)]">{value}</span>
-              </div>
-            ))}
-          </div>
+          {recognizedRoles.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {recognizedRoles.map((role) => (
+                <span
+                  key={role}
+                  className="rounded-full border border-[color:var(--border)] bg-[var(--surface-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  {roleLabel(role)}
+                </span>
+              ))}
+            </div>
+          )}
 
           {identityAttention && (
             <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[12px] leading-5 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
@@ -445,35 +432,17 @@ export default function Topbar() {
             </div>
           )}
 
-          <div className="mt-3 rounded-lg border border-[color:var(--border)] bg-[var(--surface-muted)] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Write Attribution</div>
-            <div className="mt-2 space-y-2">
-              {writeStampRows.map((row) => (
-                <div key={row.path} className="flex items-start justify-between gap-3 text-[12px]">
-                  <span className="text-[var(--text-secondary)]">{row.label}</span>
-                  <span className="font-mono text-[var(--text-muted)]">{currentUserWriteFieldForPath(row.path) ?? "not stamped"}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <p className="mt-3 text-[12px] leading-5 text-[var(--text-muted)]">{identity.detail}</p>
-          <div className="mt-3 flex items-center justify-end gap-3">
-            {user?.source === "sso-session" && (
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                disabled={signingOut}
-                className="secondary-button inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] disabled:opacity-60"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden />
-                {signingOut ? "Signing out..." : "Sign out"}
-              </button>
-            )}
-            <button type="button" onClick={() => setShowIdentity(false)} className="text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-              Close
+          {user?.source === "sso-session" && (
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              disabled={signingOut}
+              className="mt-4 flex w-full items-center gap-2.5 border-t border-[color:var(--border)] px-1 pt-3 text-left text-[13px] font-medium text-[var(--text-primary)] transition hover:text-[var(--primary)] disabled:opacity-60"
+            >
+              <LogOut className="h-4 w-4" aria-hidden />
+              {signingOut ? "Signing out..." : "Sign out"}
             </button>
-          </div>
+          )}
         </div>
       )}
 
