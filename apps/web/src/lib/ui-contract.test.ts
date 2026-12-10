@@ -58,7 +58,10 @@ describe("product UI contract", () => {
     expect(source).toContain("identityPosture");
     expect(source).toContain("identity.initials");
     expect(source).not.toContain("View identity contract");
-    expect(source).toContain("currentUserWriteFieldForPath");
+    // The popover is a compact profile card, not a dump of session internals.
+    expect(source).not.toContain("currentUserWriteFieldForPath");
+    expect(source).not.toContain("identity.groups");
+    expect(source).not.toContain("Write attribution");
     expect(source).not.toMatch(/>\s*(CB|JH)\s*</);
     expect(source).not.toMatch(/const\s+userInitials\s*=\s*["'`](CB|JH)["'`]/);
   });
