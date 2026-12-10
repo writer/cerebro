@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     if (!tx.codeVerifier || !tx.nonce) throw new LoginError("invalid_response", "Login transaction is not an OIDC transaction.");
     const connection = await fetchSsoConnection(tx.connectionId);
     if (!connection || connection.protocol !== "oidc") throw new LoginError("misconfigured", "Connection is unavailable.");
-    const identity = await finishOidcLogin(connection, origin, request.nextUrl.search, {
+    const { identity, idToken } = await finishOidcLogin(connection, origin, request.nextUrl.search, {
       state: tx.state,
       nonce: tx.nonce,
       codeVerifier: tx.codeVerifier,
@@ -43,6 +43,7 @@ export async function GET(request: NextRequest) {
       userAgent: request.headers.get("user-agent"),
       clientIp: clientIpFrom(request.headers),
       previousSessionToken: readSessionToken(request.headers),
+      idToken,
     });
   } catch (error) {
     if (!(error instanceof LoginError)) {

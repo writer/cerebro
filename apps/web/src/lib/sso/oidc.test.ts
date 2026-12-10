@@ -29,7 +29,7 @@ vi.mock("./safe-fetch", async (importOriginal) => {
   };
 });
 
-const { finishOidcLogin, setOidcDiscoveryForTests } = await import("./oidc");
+const { finishOidcLogin, oidcEndSessionUrl, setOidcDiscoveryForTests } = await import("./oidc");
 
 let signingKey: CryptoKey;
 
@@ -107,8 +107,9 @@ const loginErrorCode = async (promise: Promise<unknown>) => {
 describe("finishOidcLogin", () => {
   it("exchanges the code with PKCE and returns the verified identity", async () => {
     idp.idToken = await issueIdToken();
-    const identity = await finishOidcLogin(connection, ORIGIN, "?code=abc&state=expected-state", checks);
+    const { identity, idToken } = await finishOidcLogin(connection, ORIGIN, "?code=abc&state=expected-state", checks);
     expect(identity).toEqual({ subject: "jane-subject", email: "jane.doe@example.com", name: "Jane Doe", groups: ["security"] });
+    expect(idToken).toBe(idp.idToken);
     expect(idp.tokenRequests[0].get("code_verifier")).toBe(checks.codeVerifier);
     expect(idp.tokenRequests[0].get("redirect_uri")).toBe(`${ORIGIN}/api/auth/oidc/callback`);
   });
@@ -186,11 +187,46 @@ describe("finishOidcLogin", () => {
     const trusting: SSOConnection = { ...connection, oidc: { ...connection.oidc!, trustEmailClaim: true } };
     idp.idToken = await issueIdToken({ email_verified: undefined });
     await expect(finishOidcLogin(trusting, ORIGIN, "?code=abc&state=expected-state", checks)).resolves.toMatchObject({
-      email: "jane.doe@example.com",
+      identity: { email: "jane.doe@example.com" },
     });
   });
 
   it("maps an IdP access_denied error", async () => {
     expect(await loginErrorCode(finishOidcLogin(connection, ORIGIN, "?error=access_denied&state=expected-state", checks))).toBe("access_denied");
+  });
+});
+
+describe("oidcEndSessionUrl", () => {
+  const discoverWithLogout = () =>
+    setOidcDiscoveryForTests(async () => ({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      jwks_uri: `${ISSUER}/jwks`,
+      end_session_endpoint: `${ISSUER}/logout`,
+      id_token_signing_alg_values_supported: ["RS256"],
+    }));
+
+  it("sends the ID token as id_token_hint with the registered post-logout URI", async () => {
+    discoverWithLogout();
+    const url = new URL((await oidcEndSessionUrl(connection, ORIGIN, "the-id-token"))!);
+    expect(url.origin + url.pathname).toBe(`${ISSUER}/logout`);
+    expect(url.searchParams.get("id_token_hint")).toBe("the-id-token");
+    expect(url.searchParams.get("post_logout_redirect_uri")).toBe(`${ORIGIN}/login`);
+    expect(url.searchParams.get("client_id")).toBe(CLIENT_ID);
+  });
+
+  it("still builds a URL without a hint and returns null when no end_session_endpoint exists", async () => {
+    discoverWithLogout();
+    const url = new URL((await oidcEndSessionUrl(connection, ORIGIN))!);
+    expect(url.searchParams.get("id_token_hint")).toBeNull();
+    setOidcDiscoveryForTests(async () => ({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      jwks_uri: `${ISSUER}/jwks`,
+      id_token_signing_alg_values_supported: ["RS256"],
+    }));
+    expect(await oidcEndSessionUrl(connection, ORIGIN, "the-id-token")).toBeNull();
   });
 });

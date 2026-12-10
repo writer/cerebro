@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { publicOrigin } from "@/lib/sso/config";
-import { clearSessionCookie, readSessionToken, sessionTokenHash } from "@/lib/sso/cookies";
+import { clearIdTokenHintCookie, clearSessionCookie, readIdTokenHint, readSessionToken, sessionTokenHash } from "@/lib/sso/cookies";
 import { isSameOriginRequest, jsonNoStore, NO_STORE_HEADERS } from "@/lib/sso/http";
 import { deleteSsoSession, fetchSsoConnection } from "@/lib/sso/identity-api";
 import { oidcEndSessionUrl } from "@/lib/sso/oidc";
@@ -9,10 +9,10 @@ import { clearSsoSessionCache, lookupSsoSessionCached } from "@/lib/sso/session"
 
 const wantsJson = (request: NextRequest) => (request.headers.get("accept") ?? "").includes("application/json");
 
-const endSessionTarget = async (connectionId: string, origin: string) => {
+const endSessionTarget = async (connectionId: string, origin: string, idTokenHint?: string) => {
   try {
     const connection = await fetchSsoConnection(connectionId);
-    return connection ? await oidcEndSessionUrl(connection, origin) : null;
+    return connection ? await oidcEndSessionUrl(connection, origin, idTokenHint) : null;
   } catch {
     return null;
   }
@@ -44,11 +44,12 @@ export async function POST(request: NextRequest) {
       console.warn("sso session revocation failed during sign-out");
     }
     clearSsoSessionCache(tokenHash);
-    if (connectionId) redirectTo = (await endSessionTarget(connectionId, origin)) ?? "/login";
+    if (connectionId) redirectTo = (await endSessionTarget(connectionId, origin, readIdTokenHint(request.headers) ?? undefined)) ?? "/login";
   }
   const response = wantsJson(request)
     ? jsonNoStore({ redirectTo })
     : NextResponse.redirect(new URL(redirectTo, origin), { status: 303, headers: NO_STORE_HEADERS });
   clearSessionCookie(response);
+  clearIdTokenHintCookie(response);
   return response;
 }

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "crypto";
 import type { NextResponse } from "next/server";
 
-import { cookiesSecure, sessionCookieName, txCookieName } from "./config";
+import { cookiesSecure, idHintCookieName, sessionCookieName, txCookieName } from "./config";
 import { TX_TTL_SECONDS } from "./tx";
 
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -88,6 +88,38 @@ export const clearTxCookie = (response: NextResponse) => {
     secure: cookiesSecure(),
     sameSite: txSameSite(),
     path: "/",
+    maxAge: 0,
+  });
+};
+
+/**
+ * The validated ID token, kept only so RP-initiated logout can send it as id_token_hint — Okta 400s
+ * without it. Scoped to the logout route so the JWT never rides other requests.
+ */
+export const ID_HINT_COOKIE_PATH = "/api/auth/logout";
+
+export const readIdTokenHint = (headers: Headers) => readCookie(headers, idHintCookieName());
+
+export const setIdTokenHintCookie = (response: NextResponse, idToken: string, maxAgeSeconds: number) => {
+  response.cookies.set({
+    name: idHintCookieName(),
+    value: idToken,
+    httpOnly: true,
+    secure: cookiesSecure(),
+    sameSite: "lax",
+    path: ID_HINT_COOKIE_PATH,
+    maxAge: Math.max(60, Math.floor(maxAgeSeconds)),
+  });
+};
+
+export const clearIdTokenHintCookie = (response: NextResponse) => {
+  response.cookies.set({
+    name: idHintCookieName(),
+    value: "",
+    httpOnly: true,
+    secure: cookiesSecure(),
+    sameSite: "lax",
+    path: ID_HINT_COOKIE_PATH,
     maxAge: 0,
   });
 };
