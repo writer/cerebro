@@ -69,12 +69,12 @@ const ssoExemptDocument = (pathname: string) =>
   SSO_EXEMPT_DOCUMENTS.has(pathname) || pathname.startsWith("/login/") || pathname.startsWith("/_next/");
 
 /**
- * With SSO enforced, a document request without a live session goes to /login. API routes are not
+ * With SSO enforced, a document request without a live session goes to /login, whatever its method: a
+ * non-GET request otherwise renders the page shell it should never have reached. API routes are not
  * redirected: they fail closed in their own authorization. When the policy cannot be read the document is
  * served, because every API call it makes is refused anyway.
  */
 async function ssoLoginRedirect(request: NextRequest) {
-  if (request.method !== "GET" && request.method !== "HEAD") return null;
   if (ssoExemptDocument(request.nextUrl.pathname)) return null;
   let enforced = false;
   try {
@@ -97,7 +97,8 @@ async function ssoLoginRedirect(request: NextRequest) {
   loginUrl.search = "";
   const returnTo = sanitizeReturnTo(`${request.nextUrl.pathname}${request.nextUrl.search}`, "/");
   if (returnTo !== "/") loginUrl.searchParams.set("returnTo", returnTo);
-  const response = NextResponse.redirect(loginUrl, { status: 307, headers: { "cache-control": "no-store" } });
+  const status = request.method === "GET" || request.method === "HEAD" ? 307 : 303;
+  const response = NextResponse.redirect(loginUrl, { status, headers: { "cache-control": "no-store" } });
   return response;
 }
 

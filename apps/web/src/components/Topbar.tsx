@@ -458,26 +458,21 @@ export default function Topbar() {
           </div>
 
           <p className="mt-3 text-[12px] leading-5 text-[var(--text-muted)]">{identity.detail}</p>
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <Link href="/developer/identity" className="text-[12px] font-medium text-[var(--primary)] hover:text-[var(--primary-hover)]">
-              View identity contract
-            </Link>
-            <div className="flex items-center gap-3">
-              {user?.source === "sso-session" && (
-                <button
-                  type="button"
-                  onClick={() => void signOut()}
-                  disabled={signingOut}
-                  className="secondary-button inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] disabled:opacity-60"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden />
-                  {signingOut ? "Signing out..." : "Sign out"}
-                </button>
-              )}
-              <button type="button" onClick={() => setShowIdentity(false)} className="text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-                Close
+          <div className="mt-3 flex items-center justify-end gap-3">
+            {user?.source === "sso-session" && (
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                disabled={signingOut}
+                className="secondary-button inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] disabled:opacity-60"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden />
+                {signingOut ? "Signing out..." : "Sign out"}
               </button>
-            </div>
+            )}
+            <button type="button" onClick={() => setShowIdentity(false)} className="text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+              Close
+            </button>
           </div>
         </div>
       )}

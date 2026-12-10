@@ -57,7 +57,7 @@ describe("product UI contract", () => {
     expect(dismissalSource).toContain('document.addEventListener("pointerdown"');
     expect(source).toContain("identityPosture");
     expect(source).toContain("identity.initials");
-    expect(source).toContain("View identity contract");
+    expect(source).not.toContain("View identity contract");
     expect(source).toContain("currentUserWriteFieldForPath");
     expect(source).not.toMatch(/>\s*(CB|JH)\s*</);
     expect(source).not.toMatch(/const\s+userInitials\s*=\s*["'`](CB|JH)["'`]/);
@@ -85,19 +85,24 @@ describe("product UI contract", () => {
   });
 
   it("keeps identity and API recovery diagnostics in developer-owned surfaces", () => {
-    expect(existsSync(projectPath("src/app/developer/identity/page.tsx"))).toBe(true);
+    // The identity contract page was removed: it enumerated the signed-in
+    // user's Okta groups and raw token evidence on one page, which is a
+    // passive reconnaissance gift to a hijacked session. Identity stays in
+    // the topbar popover (summary + sign out) and the admin access surfaces.
+    expect(existsSync(projectPath("src/app/developer/identity/page.tsx"))).toBe(false);
+    expect(existsSync(projectPath("src/components/identity/IdentityContractPanel.tsx"))).toBe(false);
     expect(existsSync(projectPath("src/lib/identity.ts"))).toBe(true);
     expect(existsSync(projectPath("src/lib/runtime-state.ts"))).toBe(true);
 
     const developerSource = readProjectFile("src/app/developer/page.tsx");
-    const identityPanelSource = readProjectFile("src/components/identity/IdentityContractPanel.tsx");
+    const topbarSource = readProjectFile("src/components/Topbar.tsx");
     const primitivesSource = readProjectFile("src/components/grc/Primitives.tsx");
     const runtimeStateSource = readProjectFile("src/lib/runtime-state.ts");
     const statusSource = readProjectFile("src/components/StatusPanel.tsx");
 
-    expect(developerSource).toContain("IdentityContractPanel");
-    expect(identityPanelSource).toContain("Write Stamps");
-    expect(identityPanelSource).toContain("currentUserWriteFieldForPath");
+    expect(developerSource).not.toContain("IdentityContractPanel");
+    expect(developerSource).not.toContain("developer/identity");
+    expect(topbarSource).not.toContain("developer/identity");
     expect(statusSource).toContain("Runtime Health");
     expect(statusSource).toContain("API liveness");
     expect(statusSource).toContain("API readiness");

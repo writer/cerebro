@@ -1,11 +1,38 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 
 import { GRC_UPLOAD_MAX_BYTES } from "./lib/grc-upload-limits";
 import { ASK_AGENT_REQUEST_MAX_BYTES } from "./lib/ask-images";
 import { nonceFromContentSecurityPolicy } from "./lib/content-security-policy";
+import { getSsoEnforcement } from "./lib/sso/policy";
+import { DEFAULT_SSO_POLICY } from "./lib/sso/types";
 import { config, proxy } from "./proxy";
+
+vi.mock("./lib/sso/policy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./lib/sso/policy")>()),
+  getSsoEnforcement: vi.fn(async () => ({
+    enforced: false,
+    unknown: false,
+    unavailable: true,
+    breakGlass: false,
+    policy: DEFAULT_SSO_POLICY,
+  })),
+}));
+
+vi.mock("./lib/sso/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./lib/sso/session")>()),
+  lookupSsoSessionCached: vi.fn(async () => null),
+}));
+
+const enforceSso = () =>
+  vi.mocked(getSsoEnforcement).mockResolvedValue({
+    enforced: true,
+    unknown: false,
+    unavailable: false,
+    breakGlass: false,
+    policy: { ...DEFAULT_SSO_POLICY, enforced: true },
+  });
 
 const request = (method: string, path: string, headers?: Record<string, string>) =>
   new NextRequest(new URL(path, "http://localhost:3000"), { method, headers });
@@ -188,5 +215,42 @@ describe("proxy", () => {
       "content-length": "1024garbage",
     }));
     expect(response.status).toBe(400);
+  });
+});
+
+describe("proxy sso login redirect", () => {
+  it("redirects unauthenticated document requests of every method to /login", async () => {
+    enforceSso();
+    for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]) {
+      const response = await proxy(request(method, "/findings"));
+      expect(response.headers.get("location")).toContain("/login");
+    }
+  });
+
+  it("redirects non-GET methods with 303 so the browser lands on /login with GET", async () => {
+    enforceSso();
+    expect((await proxy(request("POST", "/findings"))).status).toBe(303);
+    expect((await proxy(request("GET", "/findings"))).status).toBe(307);
+  });
+
+  it("serves document requests when SSO is not enforced", async () => {
+    vi.mocked(getSsoEnforcement).mockResolvedValue({
+      enforced: false,
+      unknown: false,
+      unavailable: false,
+      breakGlass: false,
+      policy: DEFAULT_SSO_POLICY,
+    });
+    const response = await proxy(request("POST", "/findings"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("keeps exempt documents reachable for every method", async () => {
+    enforceSso();
+    for (const path of ["/login", "/oauth2/idpresponse", "/robots.txt"]) {
+      const response = await proxy(request("POST", path));
+      expect(response.headers.get("location")).toBeNull();
+    }
   });
 });
