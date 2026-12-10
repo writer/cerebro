@@ -94,32 +94,63 @@ export const clearTxCookie = (response: NextResponse) => {
 
 /**
  * The validated ID token, kept only so RP-initiated logout can send it as id_token_hint — Okta 400s
- * without it. Scoped to the logout route so the JWT never rides other requests.
+ * without it. Scoped to the logout route so the JWT never rides other requests. Browsers silently
+ * drop Set-Cookie values near 4KB and IdP-issued JWTs exceed that when claims are large, so the token
+ * is split across numbered cookie parts.
  */
 export const ID_HINT_COOKIE_PATH = "/api/auth/logout";
+export const ID_HINT_PART_CHARS = 3400;
+export const ID_HINT_MAX_PARTS = 4;
 
-export const readIdTokenHint = (headers: Headers) => readCookie(headers, idHintCookieName());
+const idHintCookiePartName = (index: number) => (index === 0 ? idHintCookieName() : `${idHintCookieName()}.${index + 1}`);
+
+export const idHintCookiePartCount = (idToken: string) => Math.ceil(idToken.length / ID_HINT_PART_CHARS);
+
+export const readIdTokenHint = (headers: Headers): string | null => {
+  // Part 0 stores "N|chunk" so a dropped continuation is detectable — reassembly fails closed
+  // rather than sending a truncated JWT the IdP would reject as an invalid hint.
+  const first = readCookie(headers, idHintCookieName());
+  if (!first) return null;
+  const separator = first.indexOf("|");
+  const parts = separator < 0 ? NaN : Number(first.slice(0, separator));
+  if (!Number.isInteger(parts) || parts < 1 || parts > ID_HINT_MAX_PARTS) return null;
+  let token = first.slice(separator + 1);
+  for (let index = 1; index < parts; index++) {
+    const part = readCookie(headers, idHintCookiePartName(index));
+    if (part === null) return null;
+    token += part;
+  }
+  return token;
+};
 
 export const setIdTokenHintCookie = (response: NextResponse, idToken: string, maxAgeSeconds: number) => {
-  response.cookies.set({
-    name: idHintCookieName(),
-    value: idToken,
-    httpOnly: true,
-    secure: cookiesSecure(),
-    sameSite: "lax",
-    path: ID_HINT_COOKIE_PATH,
-    maxAge: Math.max(60, Math.floor(maxAgeSeconds)),
-  });
+  const parts = idHintCookiePartCount(idToken);
+  if (parts > ID_HINT_MAX_PARTS) return;
+  const maxAge = Math.max(60, Math.floor(maxAgeSeconds));
+  for (let index = 0; index < parts; index++) {
+    const chunk = idToken.slice(index * ID_HINT_PART_CHARS, (index + 1) * ID_HINT_PART_CHARS);
+    response.cookies.set({
+      name: idHintCookiePartName(index),
+      value: index === 0 ? `${parts}|${chunk}` : chunk,
+      httpOnly: true,
+      secure: cookiesSecure(),
+      sameSite: "lax",
+      path: ID_HINT_COOKIE_PATH,
+      maxAge,
+    });
+  }
 };
 
 export const clearIdTokenHintCookie = (response: NextResponse) => {
-  response.cookies.set({
-    name: idHintCookieName(),
-    value: "",
-    httpOnly: true,
-    secure: cookiesSecure(),
-    sameSite: "lax",
-    path: ID_HINT_COOKIE_PATH,
-    maxAge: 0,
-  });
+  for (let index = 0; index < ID_HINT_MAX_PARTS; index++) {
+    response.cookies.set({
+      name: idHintCookiePartName(index),
+      value: "",
+      httpOnly: true,
+      secure: cookiesSecure(),
+      sameSite: "lax",
+      path: ID_HINT_COOKIE_PATH,
+      maxAge: 0,
+    });
+  }
 };

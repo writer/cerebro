@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { keyedHash } from "./config";
-import { clearTxCookie, generateSessionToken, sessionTokenHash, setIdTokenHintCookie, setSessionCookie } from "./cookies";
+import { clearTxCookie, generateSessionToken, idHintCookiePartCount, sessionTokenHash, setIdTokenHintCookie, setSessionCookie } from "./cookies";
 import {
   createSsoSession,
   deleteSsoSession,
@@ -200,7 +200,10 @@ export const finishLogin = async (
     const storedExpiryMs = Date.parse(session?.expiresAt ?? "");
     const cookieLifetimeMs = Number.isFinite(storedExpiryMs) ? Math.min(maxLifetimeMs, storedExpiryMs - Date.now()) : maxLifetimeMs;
     setSessionCookie(response, token, cookieLifetimeMs / 1000);
-    if (context.idToken) setIdTokenHintCookie(response, context.idToken, cookieLifetimeMs / 1000);
+    if (context.idToken) {
+      setIdTokenHintCookie(response, context.idToken, cookieLifetimeMs / 1000);
+      console.info("sso id_token_hint stored", { tokenBytes: context.idToken.length, parts: idHintCookiePartCount(context.idToken) });
+    }
     clearTxCookie(response);
     return response;
   } catch (error) {
