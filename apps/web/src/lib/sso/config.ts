@@ -83,9 +83,13 @@ export const SESSION_COOKIE_SECURE_NAME = "__Host-cerebro_session";
 export const SESSION_COOKIE_DEV_NAME = "cerebro_session";
 export const TX_COOKIE_SECURE_NAME = "__Host-cerebro_sso_tx";
 export const TX_COOKIE_DEV_NAME = "cerebro_sso_tx";
+// Scoped to the logout route rather than "/", so it uses __Secure-, not __Host- (which requires Path=/).
+export const ID_HINT_COOKIE_SECURE_NAME = "__Secure-cerebro_id_hint";
+export const ID_HINT_COOKIE_DEV_NAME = "cerebro_id_hint";
 
 export const sessionCookieName = () => (cookiesSecure() ? SESSION_COOKIE_SECURE_NAME : SESSION_COOKIE_DEV_NAME);
 export const txCookieName = () => (cookiesSecure() ? TX_COOKIE_SECURE_NAME : TX_COOKIE_DEV_NAME);
+export const idHintCookieName = () => (cookiesSecure() ? ID_HINT_COOKIE_SECURE_NAME : ID_HINT_COOKIE_DEV_NAME);
 
 export const ssoRoutes = (origin: string) => ({
   oidcRedirectUri: `${origin}${oidcCallbackPath()}`,

@@ -169,12 +169,18 @@ export type OidcCallbackChecks = {
  * Exchanges the authorization code and validates the ID token (signature via JWKS, iss, aud, exp, nonce,
  * algorithm allowlist). The callback URL is rebuilt from the configured public origin, never from Host.
  */
+export type OidcLoginResult = {
+  identity: AssertedIdentity;
+  /** Raw validated ID token; logout sends it back to the IdP as id_token_hint. */
+  idToken?: string;
+};
+
 export const finishOidcLogin = async (
   connection: SSOConnection,
   origin: string,
   search: string,
   checks: OidcCallbackChecks,
-): Promise<AssertedIdentity> => {
+): Promise<OidcLoginResult> => {
   const oidc = requireOidc(connection);
   const clientSecret = await resolveSecretRef(oidc.clientSecretRef).catch((error: unknown) => mapSetupError(error));
   let config: client.Configuration;
@@ -247,11 +253,11 @@ export const finishOidcLogin = async (
   if (!name) {
     name = [stringClaim(claims.given_name), stringClaim(claims.family_name)].filter(Boolean).join(" ") || email;
   }
-  return { subject: claims.sub, email: email.toLowerCase(), name, groups };
+  return { identity: { subject: claims.sub, email: email.toLowerCase(), name, groups }, idToken: tokens.id_token };
 };
 
-/** RP-initiated logout URL (id_token_hint omitted), or null when the IdP does not advertise end_session_endpoint. */
-export const oidcEndSessionUrl = async (connection: SSOConnection, origin: string): Promise<string | null> => {
+/** RP-initiated logout URL, or null when the IdP does not advertise end_session_endpoint. Okta 400s without id_token_hint. */
+export const oidcEndSessionUrl = async (connection: SSOConnection, origin: string, idTokenHint?: string): Promise<string | null> => {
   if (connection.protocol !== "oidc" || !connection.oidc) return null;
   try {
     const metadata = await discoverIssuer(connection.oidc.issuer);
@@ -260,6 +266,7 @@ export const oidcEndSessionUrl = async (connection: SSOConnection, origin: strin
     return client.buildEndSessionUrl(config, {
       client_id: connection.oidc.clientId,
       post_logout_redirect_uri: ssoRoutes(origin).loginUrl,
+      ...(idTokenHint ? { id_token_hint: idTokenHint } : {}),
     }).toString();
   } catch {
     return null;

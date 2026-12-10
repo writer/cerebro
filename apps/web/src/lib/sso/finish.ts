@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { keyedHash } from "./config";
-import { clearTxCookie, generateSessionToken, sessionTokenHash, setSessionCookie } from "./cookies";
+import { clearTxCookie, generateSessionToken, sessionTokenHash, setIdTokenHintCookie, setSessionCookie } from "./cookies";
 import {
   createSsoSession,
   deleteSsoSession,
@@ -104,6 +104,8 @@ export type FinishContext = {
   clientIp?: string | null;
   /** Session cookie the browser already held; revoked once the new session exists. */
   previousSessionToken?: string | null;
+  /** Validated OIDC ID token, kept for RP-initiated logout's id_token_hint. */
+  idToken?: string;
 };
 
 const describeOutcome = (identity: AssertedIdentity, roles: string[]) =>
@@ -198,6 +200,7 @@ export const finishLogin = async (
     const storedExpiryMs = Date.parse(session?.expiresAt ?? "");
     const cookieLifetimeMs = Number.isFinite(storedExpiryMs) ? Math.min(maxLifetimeMs, storedExpiryMs - Date.now()) : maxLifetimeMs;
     setSessionCookie(response, token, cookieLifetimeMs / 1000);
+    if (context.idToken) setIdTokenHintCookie(response, context.idToken, cookieLifetimeMs / 1000);
     clearTxCookie(response);
     return response;
   } catch (error) {
