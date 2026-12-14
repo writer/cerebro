@@ -2,6 +2,7 @@ package vulnpipeline
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -15,6 +16,10 @@ import (
 // vulnviewShardVersion is the FORMAT_VERSION written by vulnview's
 // vulnerability_view builder; decoding fails closed on any other version.
 const vulnviewShardVersion = 1
+
+// errVulnviewShardVersion marks a shard written with a FORMAT_VERSION the
+// adapter does not know how to unpack; decoding fails closed on it.
+var errVulnviewShardVersion = errors.New("unsupported vulnview shard version")
 
 // A shard packs records to deduplicate shared fields: templates[i] holds the
 // shared info/template-id/prowler block and every scan's records entry is
@@ -40,7 +45,7 @@ func normalizeVulnview(document any) ([]Draft, error) {
 	}
 	version, ok := root["version"].(float64)
 	if !ok || int(version) != vulnviewShardVersion {
-		return nil, fmt.Errorf("%s document requires version %d", FormatVulnview, vulnviewShardVersion)
+		return nil, fmt.Errorf("%w: %s document requires version %d", errVulnviewShardVersion, FormatVulnview, vulnviewShardVersion)
 	}
 	templates, _ := root["templates"].([]any)
 	scans, ok := root["scans"].([]any)

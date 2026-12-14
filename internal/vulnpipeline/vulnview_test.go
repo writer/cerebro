@@ -1,7 +1,7 @@
 package vulnpipeline
 
 import (
-	"strings"
+	"errors"
 	"testing"
 )
 
@@ -151,7 +151,7 @@ func TestNormalizeVulnviewJoinsTemplates(t *testing.T) {
 func TestNormalizeVulnviewRejectsBadVersion(t *testing.T) {
 	shard := vulnviewShard()
 	shard["version"] = float64(99)
-	if _, err := normalizeVulnview(shard); err == nil || !strings.Contains(err.Error(), "version") {
+	if _, err := normalizeVulnview(shard); !errors.Is(err, errVulnviewShardVersion) {
 		t.Fatalf("expected version error, got %v", err)
 	}
 }
