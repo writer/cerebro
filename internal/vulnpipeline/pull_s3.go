@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"regexp"
 	"strings"
 
@@ -558,7 +557,7 @@ func (r s3Reader) pullManifest(ctx context.Context, config map[string]string, ra
 	object, err := r.client.GetObject(ctx, &s3.GetObjectInput{Bucket: awssdk.String(r.bucket), Key: awssdk.String(manifestKey), ExpectedBucketOwner: r.owner})
 	if err != nil {
 		var response *awshttp.ResponseError
-		if errors.As(err, &response) && response.HTTPStatusCode() == http.StatusNotFound {
+		if errors.As(err, &response) && response.HTTPStatusCode() == 404 {
 			// The view exists but has not been built yet.
 			return outcome, nil
 		}
