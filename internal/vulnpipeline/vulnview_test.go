@@ -1,6 +1,8 @@
 package vulnpipeline
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -173,5 +175,41 @@ func TestNormalizeVulnviewSkipsMalformedEntries(t *testing.T) {
 	}
 	if drafts[0].Observation.AssetIdentifier != "orphan.example.com" {
 		t.Fatalf("orphan AssetIdentifier = %q", drafts[0].Observation.AssetIdentifier)
+	}
+}
+
+// The ingest path decodes payloads with json.Decoder.UseNumber (service.go
+// decodeDocument), so every JSON number reaches the adapter as json.Number,
+// not float64. A float64 assertion on version rejects the whole shard, and on
+// templateIndex it silently coerces to zero and joins the wrong template.
+func TestVulnviewShardUseNumberDecode(t *testing.T) {
+	encoded, err := json.Marshal(vulnviewShard())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var document any
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	if err := decoder.Decode(&document); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got := detectFormat(document); got != FormatVulnview {
+		t.Fatalf("detectFormat = %q, want %q under UseNumber decode", got, FormatVulnview)
+	}
+	drafts, err := normalizeVulnview(document)
+	if err != nil {
+		t.Fatalf("normalizeVulnview: %v", err)
+	}
+	if len(drafts) != 2 {
+		t.Fatalf("drafts = %d, want 2", len(drafts))
+	}
+	// templateIndex 1 must join the prowler template; a coerced zero would
+	// attach the nuclei template-id instead.
+	prowler := drafts[1].Observation
+	if prowler.Title != "Ensure S3 bucket is not public" {
+		t.Fatalf("prowler Title = %q (templateIndex joined the wrong template)", prowler.Title)
+	}
+	if prowler.Attributes["prowler_account_id"] != "944130631940" {
+		t.Fatalf("prowler account attr = %q", prowler.Attributes["prowler_account_id"])
 	}
 }

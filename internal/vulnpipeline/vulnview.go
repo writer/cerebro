@@ -21,6 +21,21 @@ const vulnviewShardVersion = 1
 // adapter does not know how to unpack; decoding fails closed on it.
 var errVulnviewShardVersion = errors.New("unsupported vulnview shard version")
 
+// vulnviewInt coerces a decoded JSON number to int. Documents decoded with
+// json.Decoder.UseNumber carry json.Number, not float64, so a plain float64
+// assertion silently rejects (version) or coerces to zero (templateIndex).
+func vulnviewInt(value any) (int, bool) {
+	switch typed := value.(type) {
+	case float64:
+		return int(typed), true
+	case json.Number:
+		if parsed, err := typed.Int64(); err == nil {
+			return int(parsed), true
+		}
+	}
+	return 0, false
+}
+
 // A shard packs records to deduplicate shared fields: templates[i] holds the
 // shared info/template-id/prowler block and every scan's records entry is
 // [templateIndex, ownFields]. The adapter rejoins them into flat records so
@@ -30,7 +45,7 @@ func isVulnviewShard(document any) bool {
 	if !ok {
 		return false
 	}
-	if version, ok := typed["version"].(float64); !ok || int(version) != vulnviewShardVersion {
+	if version, ok := vulnviewInt(typed["version"]); !ok || version != vulnviewShardVersion {
 		return false
 	}
 	_, hasTemplates := typed["templates"].([]any)
@@ -43,8 +58,8 @@ func normalizeVulnview(document any) ([]Draft, error) {
 	if root == nil {
 		return nil, fmt.Errorf("%s document must be a JSON object", FormatVulnview)
 	}
-	version, ok := root["version"].(float64)
-	if !ok || int(version) != vulnviewShardVersion {
+	version, ok := vulnviewInt(root["version"])
+	if !ok || version != vulnviewShardVersion {
 		return nil, fmt.Errorf("%w: %s document requires version %d", errVulnviewShardVersion, FormatVulnview, vulnviewShardVersion)
 	}
 	templates, _ := root["templates"].([]any)
@@ -66,9 +81,12 @@ func normalizeVulnview(document any) ([]Draft, error) {
 			if len(pair) != 2 {
 				continue
 			}
-			templateIndex, _ := pair[0].(float64)
+			templateIndex, ok := vulnviewInt(pair[0])
+			if !ok {
+				continue
+			}
 			own, _ := pair[1].(map[string]any)
-			record := vulnviewMergeRecord(templates, int(templateIndex), own)
+			record := vulnviewMergeRecord(templates, templateIndex, own)
 			if record == nil {
 				continue
 			}
