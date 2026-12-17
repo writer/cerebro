@@ -23,7 +23,7 @@ const vulnerabilityPullPollInterval = 30 * time.Second
 func (app *App) newVulnerabilityService() *vulnpipeline.Service {
 	store, _ := app.deps.StateStore.(ports.VulnerabilityPipelineStore)
 	return vulnpipeline.NewService(store, vulnpipeline.Options{
-		Pullers: []vulnpipeline.Puller{vulnpipeline.StrixPuller{}, vulnpipeline.HTTPPuller{}, vulnpipeline.S3Puller{Sources: config.VulnerabilityPullS3Sources}},
+		Pullers: []vulnpipeline.Puller{vulnpipeline.StrixPuller{}, vulnpipeline.HTTPPuller{}, vulnpipeline.TenablePuller{}, vulnpipeline.S3Puller{Sources: config.VulnerabilityPullS3Sources}},
 		ResolveConfig: func(ctx context.Context, profile *ports.VulnerabilityProfile, values map[string]string) (map[string]string, error) {
 			return resolveRuntimeSourceConfigWithStore(ctx, app.cfg.ConnectorCredentials, app.cfg.ConnectorSecretStores, app.deps.StateStore, vulnpipeline.SecretScopeSourceID, sourceconfig.WithRuntimeContext(values, profile.TenantID, profile.ID))
 		},

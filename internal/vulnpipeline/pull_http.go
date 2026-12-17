@@ -19,9 +19,10 @@ import (
 
 // Pull kinds.
 const (
-	PullKindHTTP  = "http_json"
-	PullKindStrix = "strix"
-	PullKindS3    = "s3"
+	PullKindHTTP    = "http_json"
+	PullKindStrix   = "strix"
+	PullKindS3      = "s3"
+	PullKindTenable = "tenable"
 )
 
 const (
@@ -297,7 +298,14 @@ func strixFetchDetails(config map[string]string) (bool, error) {
 }
 
 func (p StrixPuller) baseURL(config map[string]string) (string, error) {
-	normalized, _, err := sourcehttp.NormalizeBaseURL(pullSourceID, configValue(config, "base_url", defaultStrixBaseURL), p.Options.AllowLoopback)
+	return p.Options.pinnedBaseURL(configValue(config, "base_url", defaultStrixBaseURL), p.AllowedHosts, DefaultStrixHosts, "Strix")
+}
+
+// pinnedBaseURL normalizes a vendor API base URL and accepts it only when its
+// host is in allowed (defaults when empty), so stored credentials are only
+// sent to the vendor.
+func (o HTTPOptions) pinnedBaseURL(raw string, allowed []string, defaults []string, vendor string) (string, error) {
+	normalized, _, err := sourcehttp.NormalizeBaseURL(pullSourceID, raw, o.AllowLoopback)
 	if err != nil {
 		return "", err
 	}
@@ -306,19 +314,18 @@ func (p StrixPuller) baseURL(config map[string]string) (string, error) {
 		return "", fmt.Errorf("parse base_url: %w", err)
 	}
 	host := strings.ToLower(parsed.Hostname())
-	if p.Options.AllowLoopback && (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+	if o.AllowLoopback && (host == "127.0.0.1" || host == "localhost" || host == "::1") {
 		return normalized, nil
 	}
-	allowed := p.AllowedHosts
 	if len(allowed) == 0 {
-		allowed = DefaultStrixHosts
+		allowed = defaults
 	}
 	for _, candidate := range allowed {
 		if strings.EqualFold(strings.TrimSpace(candidate), host) {
 			return normalized, nil
 		}
 	}
-	return "", fmt.Errorf("base_url host %q is not an allowed Strix API host", host)
+	return "", fmt.Errorf("base_url host %q is not an allowed %s API host", host, vendor)
 }
 
 func strixTypes(config map[string]string) ([]string, error) {
