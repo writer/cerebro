@@ -88,6 +88,19 @@ func TestBoundedRawRecordRedactsAndStaysValidJSON(t *testing.T) {
 	}
 }
 
+func TestSensitiveKeyMatchesVendorVariants(t *testing.T) {
+	for _, key := range []string{"share_password_hash", "slack-bot-token", "X-Api-Key", "client.secret", "AWS_SECRET_ACCESS_KEY", "refresh_tokens", "Proxy-Authorization", "Set-Cookie", "ssh_private_key", "pwd"} {
+		if !sensitiveKey(key) {
+			t.Errorf("sensitiveKey(%q) = false", key)
+		}
+	}
+	for _, key := range []string{"title", "token_count_limit", "description", "fix_effort", "keyword", "status_note"} {
+		if sensitiveKey(key) {
+			t.Errorf("sensitiveKey(%q) = true", key)
+		}
+	}
+}
+
 func TestNormalizeContextBoundsAndDropsEmptyBlocks(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	future := now.Add(48 * time.Hour)

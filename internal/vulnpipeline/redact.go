@@ -82,15 +82,28 @@ func applyRedaction(value string, rules []redactionRule) string {
 	return value
 }
 
+// sensitiveKeyParts are matched anywhere in a normalized key, so vendor
+// variants such as share_password_hash or slack_bot_token are caught too.
+// Over-redacting an informational field in the raw record is the safe error.
+var sensitiveKeyParts = []string{
+	"authorization", "cookie", "password", "passwd", "secret", "apikey", "privatekey", "credential",
+}
+
 // sensitiveKey reports whether a JSON object key names credential material;
 // its value is replaced whole instead of being pattern-matched.
 func sensitiveKey(key string) bool {
-	normalized := strings.NewReplacer("-", "", "_", "", " ", "").Replace(strings.ToLower(key))
+	normalized := strings.NewReplacer("-", "", "_", "", " ", "", ".", "").Replace(strings.ToLower(key))
 	switch normalized {
-	case "authorization", "proxyauthorization", "cookie", "setcookie", "password", "passwd", "pwd", "secret", "clientsecret",
-		"apikey", "xapikey", "accesstoken", "refreshtoken", "idtoken", "token", "sessiontoken", "privatekey",
-		"secretaccesskey", "awssecretaccesskey", "credentials", "credential", "bearertoken", "authtoken":
+	case "pwd", "token", "signature", "sig":
 		return true
+	}
+	if strings.HasSuffix(normalized, "token") || strings.HasSuffix(normalized, "tokens") {
+		return true
+	}
+	for _, part := range sensitiveKeyParts {
+		if strings.Contains(normalized, part) {
+			return true
+		}
 	}
 	return false
 }
