@@ -608,6 +608,72 @@ func TestS3PullerLatestSnapshotSkipsResolutionOnReplay(t *testing.T) {
 	}
 }
 
+func TestS3PullerManifestDeliversEveryNamedShard(t *testing.T) {
+	bucket := &fakeS3{objects: map[string]string{
+		"view/manifest.json":  `{"version":1,"signature":"sig-a","shards":[{"id":"s1"},{"id":"s2"}]}`,
+		"view/shards/s1.json": `{"items":[{"id":"a","scan_id":"s","title":"A","severity":"high","finding_type":"code"}]}`,
+		"view/shards/s2.json": `{"items":[{"id":"b","scan_id":"s","title":"B","severity":"low","finding_type":"code"}]}`,
+	}}
+	service, store := newTestService(t, ambientS3(bucket))
+	config := map[string]string{"bucket": "vuln-exports", "prefix": "view/", "mode": s3ModeManifest, "shard_suffix": ".json"}
+	mustCreateProfile(t, service, ProfileInput{SourceID: "manifest", Pull: &PullInput{Kind: PullKindS3, Config: config}})
+	result := syncNow(t, service, "manifest")
+	if result.Error != "" || result.Pages != 2 || result.Accepted != 2 || !result.Snapshot {
+		t.Fatalf("first sync = %+v", result)
+	}
+	if len(store.ObservationsFor("manifest")) != 2 {
+		t.Fatal("expected two observations")
+	}
+	// An unchanged manifest emits nothing and resolves nothing.
+	if result = syncNow(t, service, "manifest"); result.Pages != 0 || result.Snapshot || result.Resolved != 0 {
+		t.Fatalf("unchanged manifest sync = %+v", result)
+	}
+	// A new signature redelivers the manifest's shards as fresh data (the
+	// signature salts each shard's idempotency key) and resolves records the
+	// new manifest no longer names.
+	bucket.objects["view/manifest.json"] = `{"version":1,"signature":"sig-b","shards":[{"id":"s1"}]}`
+	if result = syncNow(t, service, "manifest"); result.Pages != 1 || result.Accepted != 1 || result.Resolved != 1 || !result.Snapshot {
+		t.Fatalf("new manifest sync = %+v", result)
+	}
+	for _, observation := range store.ObservationsFor("manifest") {
+		if (observation.SourceRecordID == "b") != (observation.ResolvedAt != nil) {
+			t.Fatalf("observation %s resolution = %v", observation.SourceRecordID, observation.ResolvedAt)
+		}
+	}
+}
+
+func TestS3PullerManifestPartialDeliveryIsNotASnapshot(t *testing.T) {
+	denied := &awshttp.ResponseError{ResponseError: &smithyhttp.ResponseError{
+		Response: &smithyhttp.Response{Response: &http.Response{StatusCode: http.StatusForbidden}},
+		Err:      errors.New("AccessDenied"),
+	}}
+	bucket := &fakeS3{objects: map[string]string{
+		"view/manifest.json":  `{"version":1,"signature":"sig-c","shards":[{"id":"s1"},{"id":"s2"},{"id":"../escape"}]}`,
+		"view/shards/s1.json": `{"items":[{"id":"a","scan_id":"s","title":"A","severity":"high","finding_type":"code"}]}`,
+	}, errors: map[string]error{"view/shards/s2.json": denied}}
+	service, _ := newTestService(t, ambientS3(bucket))
+	mustCreateProfile(t, service, ProfileInput{SourceID: "partial", Pull: &PullInput{Kind: PullKindS3, Config: map[string]string{
+		"bucket": "vuln-exports", "prefix": "view/", "mode": s3ModeManifest, "shard_suffix": ".json"}}})
+	result := syncNow(t, service, "partial")
+	if result.Pages != 1 || result.Accepted != 1 || result.Skipped != 2 || result.Snapshot || result.Resolved != 0 {
+		t.Fatalf("partial manifest sync = %+v", result)
+	}
+}
+
+func TestS3PullerManifestNotBuiltYetIsANoOp(t *testing.T) {
+	notFound := &awshttp.ResponseError{ResponseError: &smithyhttp.ResponseError{
+		Response: &smithyhttp.Response{Response: &http.Response{StatusCode: http.StatusNotFound}},
+		Err:      errors.New("NoSuchKey"),
+	}}
+	bucket := &fakeS3{objects: map[string]string{}, errors: map[string]error{"view/manifest.json": notFound}}
+	service, _ := newTestService(t, ambientS3(bucket))
+	mustCreateProfile(t, service, ProfileInput{SourceID: "empty", Pull: &PullInput{Kind: PullKindS3, Config: map[string]string{
+		"bucket": "vuln-exports", "prefix": "view/", "mode": s3ModeManifest}}})
+	if result := syncNow(t, service, "empty"); result.Error != "" || result.Pages != 0 || result.Snapshot {
+		t.Fatalf("missing manifest sync = %+v", result)
+	}
+}
+
 func TestS3PullerValidatesConfig(t *testing.T) {
 	cases := []map[string]string{
 		{"bucket": "Bad_Bucket"},
