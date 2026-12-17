@@ -270,7 +270,7 @@ func (StrixPuller) SecretKeys() []string { return []string{"api_token"} }
 var strixFindingTypes = map[string]bool{"live_pentest": true, "code": true, "dependency": true}
 
 func (p StrixPuller) ValidateConfig(config map[string]string) error {
-	if err := rejectUnknownKeys(config, "base_url", "api_token", "finding_types"); err != nil {
+	if err := rejectUnknownKeys(config, "base_url", "api_token", "finding_types", "fetch_details"); err != nil {
 		return err
 	}
 	if strings.TrimSpace(config["api_token"]) == "" {
@@ -279,8 +279,21 @@ func (p StrixPuller) ValidateConfig(config map[string]string) error {
 	if _, err := p.baseURL(config); err != nil {
 		return err
 	}
+	if _, err := strixFetchDetails(config); err != nil {
+		return err
+	}
 	_, err := strixTypes(config)
 	return err
+}
+
+// strixFetchDetails reports whether each listed finding is enriched with its
+// detail record. It defaults to true because the list endpoint omits the
+// remediation, evidence, and location fields.
+func strixFetchDetails(config map[string]string) (bool, error) {
+	if strings.TrimSpace(config["fetch_details"]) == "" {
+		return true, nil
+	}
+	return configBool(config, "fetch_details")
 }
 
 func (p StrixPuller) baseURL(config map[string]string) (string, error) {
@@ -342,7 +355,12 @@ func (p StrixPuller) Pull(ctx context.Context, request PullRequest, emit func(Pu
 	if token == "" {
 		return PullOutcome{}, errors.New("api_token is required")
 	}
+	details, err := strixFetchDetails(request.Config)
+	if err != nil {
+		return PullOutcome{}, err
+	}
 	client := p.Options.fetcher()
+	stats := strixDetailStats{}
 	snapshot := true
 	for _, findingType := range types {
 		for page := 1; ; page++ {
@@ -357,7 +375,17 @@ func (p StrixPuller) Pull(ctx context.Context, request PullRequest, emit func(Pu
 			if err != nil {
 				return PullOutcome{}, err
 			}
-			if err := emit(PullPage{Payload: body, ContentType: contentType, Format: FormatStrix}); err != nil {
+			pulled := PullPage{Payload: body, ContentType: contentType, Format: FormatStrix}
+			if details {
+				merged, err := mergeStrixDetails(ctx, client, baseURL, token, body, &stats)
+				if err != nil {
+					return PullOutcome{}, err
+				}
+				if merged != nil {
+					pulled.Payload, pulled.ContentType = merged, "application/json"
+				}
+			}
+			if err := emit(pulled); err != nil {
 				return PullOutcome{}, err
 			}
 			hasNext, known := strixPageInfo(body, page)
@@ -372,7 +400,7 @@ func (p StrixPuller) Pull(ctx context.Context, request PullRequest, emit func(Pu
 			}
 		}
 	}
-	return PullOutcome{Snapshot: snapshot}, nil
+	return PullOutcome{Snapshot: snapshot, Problems: stats.problems()}, nil
 }
 
 // strixPageInfo reads the pagination meta of a Strix page. known is false when
