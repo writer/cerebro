@@ -368,10 +368,10 @@ func normalizeSARIF(document any) ([]Draft, error) {
 		driver, _ := tool["driver"].(map[string]any)
 		scanner := text(driver, "name")
 		rules := sarifRules(tool)
-		repository := ""
+		repository, branch, commit := "", "", ""
 		for _, provenance := range list(run, "versionControlProvenance") {
 			if entry, ok := provenance.(map[string]any); ok {
-				repository = text(entry, "repositoryUri")
+				repository, branch, commit = text(entry, "repositoryUri"), text(entry, "branch"), text(entry, "revisionId")
 				break
 			}
 		}
@@ -397,11 +397,19 @@ func normalizeSARIF(document any) ([]Draft, error) {
 			obs.Observation.Scanner = scanner
 			obs.Observation.Class = ClassCode
 			obs.Observation.Title = firstNonEmpty(nestedText(rule, "shortDescription", "text"), text(rule, "name"), text(message, "text"), ruleID)
-			obs.Observation.Description = firstNonEmpty(text(message, "text"), nestedText(rule, "fullDescription", "text"))
+			// The rule's full description describes the weakness; the result
+			// message describes this occurrence, so it is kept as evidence.
+			obs.Observation.Description = firstNonEmpty(nestedText(rule, "fullDescription", "text"), text(message, "text"))
+			obs.Observation.CheckID = firstNonEmpty(ruleID, text(rule, "id"))
+			obs.Observation.Context.CheckName = firstNonEmpty(text(rule, "name"), nestedText(rule, "shortDescription", "text"))
+			if guidance := firstNonEmpty(nestedText(rule, "help", "text"), nestedText(rule, "help", "markdown")); guidance != "" {
+				obs.Observation.Context.Remediation = &ports.VulnerabilityRemediation{Guidance: guidance}
+			}
 			ruleProperties, _ := rule["properties"].(map[string]any)
 			resultProperties, _ := result["properties"].(map[string]any)
 			tags := append(scalarStrings(ruleProperties["tags"]), scalarStrings(resultProperties["tags"])...)
 			obs.Observation.CWEs = sarifCWEs(tags)
+			obs.Observation.Context.Tags = sarifNonCWETags(tags)
 			obs.Observation.VulnerabilityIDs = append(ExtractVulnerabilityIDs(ruleID), ExtractVulnerabilityIDs(tags...)...)
 			if score := firstNonEmpty(text(resultProperties, "security-severity"), text(ruleProperties, "security-severity")); score != "" {
 				obs.RawSeverity = score
@@ -420,6 +428,8 @@ func normalizeSARIF(document any) ([]Draft, error) {
 			if line != "" {
 				obs.Observation.Location = uri + ":" + line
 			}
+			obs.Observation.Context.Code = sarifCode(result, repository, branch, commit)
+			obs.Observation.Context.Evidence = sarifEvidence(result, text(message, "text"))
 			obs.Observation.AssetIdentifier = firstNonEmpty(repository, uri)
 			obs.Observation.AssetType = "repository"
 			if repository == "" {
@@ -478,6 +488,96 @@ func sarifCWEs(tags []string) []string {
 		}
 	}
 	return NormalizeCWEs(out)
+}
+
+func sarifNonCWETags(tags []string) []string {
+	out := []string{}
+	for _, tag := range tags {
+		if !strings.Contains(strings.ToLower(tag), "cwe-") {
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
+// sarifPhysical reads the artifact URI and region of a SARIF location object.
+func sarifPhysical(location map[string]any) (string, map[string]any) {
+	physical, _ := location["physicalLocation"].(map[string]any)
+	artifact, _ := physical["artifactLocation"].(map[string]any)
+	region, _ := physical["region"].(map[string]any)
+	return text(artifact, "uri"), region
+}
+
+func sarifCodeLocation(location map[string]any, label string) (ports.VulnerabilityCodeLocation, bool) {
+	uri, region := sarifPhysical(location)
+	if uri == "" {
+		return ports.VulnerabilityCodeLocation{}, false
+	}
+	return ports.VulnerabilityCodeLocation{
+		File:      uri,
+		StartLine: parseInt(text(region, "startLine")),
+		EndLine:   parseInt(text(region, "endLine")),
+		Label:     firstNonEmpty(label, nestedText(location, "message", "text")),
+	}, true
+}
+
+// sarifCode locates a result in source: its primary location, the run's
+// version control provenance, and data-flow steps plus related locations.
+// Collection stops at maxCodeLocations so a huge code flow costs no more
+// than a small one.
+func sarifCode(result map[string]any, repository string, branch string, commit string) *ports.VulnerabilityCodeContext {
+	code := &ports.VulnerabilityCodeContext{Repository: repository, Branch: branch, Commit: commit}
+	for _, locationValue := range list(result, "locations") {
+		location, _ := locationValue.(map[string]any)
+		if primary, ok := sarifCodeLocation(location, ""); ok {
+			code.File, code.StartLine, code.EndLine = primary.File, primary.StartLine, primary.EndLine
+			break
+		}
+	}
+	add := func(location map[string]any, label string) bool {
+		if len(code.Locations) >= maxCodeLocations {
+			return false
+		}
+		if entry, ok := sarifCodeLocation(location, label); ok {
+			code.Locations = append(code.Locations, entry)
+		}
+		return true
+	}
+flows:
+	for _, flowValue := range list(result, "codeFlows") {
+		flow, _ := flowValue.(map[string]any)
+		for _, threadValue := range list(flow, "threadFlows") {
+			thread, _ := threadValue.(map[string]any)
+			for _, stepValue := range list(thread, "locations") {
+				step, _ := stepValue.(map[string]any)
+				location, _ := step["location"].(map[string]any)
+				if !add(location, nestedText(step, "message", "text")) {
+					break flows
+				}
+			}
+		}
+	}
+	for _, relatedValue := range list(result, "relatedLocations") {
+		related, _ := relatedValue.(map[string]any)
+		if !add(related, "") {
+			break
+		}
+	}
+	return code
+}
+
+func sarifEvidence(result map[string]any, message string) *ports.VulnerabilityEvidence {
+	evidence := &ports.VulnerabilityEvidence{Detail: message}
+	for _, locationValue := range list(result, "locations") {
+		location, _ := locationValue.(map[string]any)
+		if _, region := sarifPhysical(location); region != nil {
+			if snippet := nestedText(region, "snippet", "text"); snippet != "" {
+				evidence.Extracted = []string{snippet}
+				break
+			}
+		}
+	}
+	return evidence
 }
 
 func sarifLocation(result map[string]any) (string, string) {
@@ -602,12 +702,54 @@ func normalizeCycloneDX(document any) ([]Draft, error) {
 					obs.Observation.References = []string{url}
 				}
 			}
+			obs.Observation.References = append(obs.Observation.References, cyclonedxReferences(vuln)...)
+			obs.Observation.CheckID = id
+			obs.Observation.Context = cyclonedxContext(vuln, analysis)
+			obs.RawSourceUpdatedAt = firstNonEmpty(text(vuln, "updated"), text(analysis, "lastUpdated"))
 			if drafts, err = appendDraft(drafts, obs); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return drafts, nil
+}
+
+// cyclonedxContext is built per affected component, because finalize
+// normalizes each observation's detail in place.
+func cyclonedxContext(vuln map[string]any, analysis map[string]any) ports.VulnerabilityContext {
+	detail := ports.VulnerabilityContext{
+		StatusNote: joinNonEmpty(": ", text(analysis, "state"), text(analysis, "justification")),
+	}
+	guidance := text(vuln, "recommendation")
+	if workaround := text(vuln, "workaround"); workaround != "" {
+		guidance = joinNonEmpty("\n\n", guidance, "Workaround: "+workaround)
+	}
+	if guidance != "" {
+		detail.Remediation = &ports.VulnerabilityRemediation{Guidance: guidance}
+	}
+	if analysisDetail := text(analysis, "detail"); analysisDetail != "" {
+		detail.Evidence = &ports.VulnerabilityEvidence{Analysis: analysisDetail}
+	}
+	return detail
+}
+
+func cyclonedxReferences(vuln map[string]any) []string {
+	out := []string{}
+	for _, advisoryValue := range list(vuln, "advisories") {
+		if advisory, ok := advisoryValue.(map[string]any); ok {
+			if url := text(advisory, "url"); url != "" {
+				out = append(out, url)
+			}
+		}
+	}
+	for _, referenceValue := range list(vuln, "references") {
+		if reference, ok := referenceValue.(map[string]any); ok {
+			if url := nestedText(reference, "source", "url"); url != "" {
+				out = append(out, url)
+			}
+		}
+	}
+	return out
 }
 
 func cyclonedxRating(ratings []any) (string, *float64, string) {
@@ -691,6 +833,11 @@ func normalizeOSVScanner(document any) ([]Draft, error) {
 				obs.Observation.PackageVersion = text(pkg, "version")
 				obs.Observation.PackageEcosystem = text(pkg, "ecosystem")
 				obs.Observation.FixedVersion = osvFixedVersion(vuln, text(pkg, "name"))
+				obs.Observation.CheckID = id
+				if fixAvailable := osvFixAvailable(vuln, text(pkg, "name"), obs.Observation.FixedVersion); fixAvailable != nil {
+					obs.Observation.Context.Remediation = &ports.VulnerabilityRemediation{FixAvailable: fixAvailable}
+				}
+				obs.RawSourceUpdatedAt = text(vuln, "modified")
 				obs.Observation.Location = sourcePath
 				obs.Observation.AssetIdentifier = sourcePath
 				obs.Observation.AssetType = "manifest"
@@ -742,6 +889,25 @@ func osvFixedVersion(vuln map[string]any, packageName string) string {
 		}
 	}
 	return ""
+}
+
+// osvFixAvailable reports false only when the package's affected ranges are
+// listed and none of them has a fixed event; no ranges means unknown.
+func osvFixAvailable(vuln map[string]any, packageName string, fixedVersion string) *bool {
+	if fixedVersion != "" {
+		return boolPtr(true)
+	}
+	for _, affectedValue := range list(vuln, "affected") {
+		affected, _ := affectedValue.(map[string]any)
+		pkg, _ := affected["package"].(map[string]any)
+		if packageName != "" && text(pkg, "name") != "" && text(pkg, "name") != packageName {
+			continue
+		}
+		if len(list(affected, "ranges")) > 0 {
+			return boolPtr(false)
+		}
+	}
+	return nil
 }
 
 func normalizeTrivy(document any) ([]Draft, error) {
@@ -798,6 +964,11 @@ func normalizeTrivy(document any) ([]Draft, error) {
 				obs.Observation.References = append([]string{primary}, obs.Observation.References...)
 			}
 			obs.Observation.SourceRecordID = recordKey(artifact, target, id, firstNonEmpty(text(vuln, "PkgID"), obs.Observation.PackageName))
+			obs.Observation.CheckID = id
+			if fixAvailable := trivyFixAvailable(obs.Observation.FixedVersion, text(vuln, "Status")); fixAvailable != nil {
+				obs.Observation.Context.Remediation = &ports.VulnerabilityRemediation{FixAvailable: fixAvailable}
+			}
+			obs.RawSourceUpdatedAt = text(vuln, "LastModifiedDate")
 			if drafts, err = appendDraft(drafts, obs); err != nil {
 				return nil, err
 			}
@@ -821,12 +992,43 @@ func normalizeTrivy(document any) ([]Draft, error) {
 			cause, _ := misconfig["CauseMetadata"].(map[string]any)
 			obs.Observation.SourceRecordID = recordKey(artifact, target, id, text(cause, "Resource"), text(cause, "StartLine"))
 			obs.Observation.Attributes = map[string]string{"trivy.check_id": id}
+			obs.Observation.CheckID = id
+			obs.Observation.Context = trivyMisconfigContext(misconfig, cause, target)
 			if drafts, err = appendDraft(drafts, obs); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return drafts, nil
+}
+
+// trivyFixAvailable treats a missing fixed version as "no fix" only when the
+// vendor status says so; otherwise availability is unknown.
+func trivyFixAvailable(fixedVersion string, status string) *bool {
+	if fixedVersion != "" {
+		return boolPtr(true)
+	}
+	switch strings.ToLower(status) {
+	case "affected", "will_not_fix", "fix_deferred", "end_of_life":
+		return boolPtr(false)
+	}
+	return nil
+}
+
+// trivyMisconfigContext deliberately ignores CauseMetadata.Code, which holds
+// the offending source lines and can contain credentials.
+func trivyMisconfigContext(misconfig map[string]any, cause map[string]any, target string) ports.VulnerabilityContext {
+	detail := ports.VulnerabilityContext{CheckName: text(misconfig, "Title")}
+	if resolution := text(misconfig, "Resolution"); resolution != "" {
+		detail.Remediation = &ports.VulnerabilityRemediation{Guidance: resolution}
+	}
+	if message := text(misconfig, "Message"); message != "" {
+		detail.Evidence = &ports.VulnerabilityEvidence{Detail: message}
+	}
+	if startLine := parseInt(text(cause, "StartLine")); startLine > 0 {
+		detail.Code = &ports.VulnerabilityCodeContext{File: target, StartLine: startLine, EndLine: parseInt(text(cause, "EndLine"))}
+	}
+	return detail
 }
 
 func trivyStatus(status string) string {
@@ -931,11 +1133,42 @@ func normalizeGrype(document any) ([]Draft, error) {
 		if dataSource := text(vuln, "dataSource"); dataSource != "" {
 			obs.Observation.References = append([]string{dataSource}, obs.Observation.References...)
 		}
+		obs.Observation.CheckID = id
+		obs.Observation.Context = grypeContext(vuln)
 		// One package can be installed at several locations in the same subject.
 		obs.Observation.SourceRecordID = recordKey(subject, id, firstNonEmpty(obs.Observation.PackageURL, obs.Observation.PackageName+"@"+obs.Observation.PackageVersion), firstNonEmpty(text(artifact, "id"), obs.Observation.Location))
 		drafts = append(drafts, obs)
 	}
 	return drafts, nil
+}
+
+func grypeContext(vuln map[string]any) ports.VulnerabilityContext {
+	detail := ports.VulnerabilityContext{}
+	if fix, ok := vuln["fix"].(map[string]any); ok {
+		var fixAvailable *bool
+		switch strings.ToLower(text(fix, "state")) {
+		case "fixed":
+			fixAvailable = boolPtr(true)
+		case "not-fixed", "wont-fix":
+			fixAvailable = boolPtr(false)
+		}
+		if fixAvailable != nil {
+			detail.Remediation = &ports.VulnerabilityRemediation{FixAvailable: fixAvailable}
+		}
+	}
+	for _, epssValue := range list(vuln, "epss") {
+		entry, _ := epssValue.(map[string]any)
+		if score := number(entry["epss"]); score != nil {
+			detail.VendorScore = &ports.VulnerabilityVendorScore{Name: "epss", Score: *score}
+			break
+		}
+	}
+	// A CISA KEV entry is positive evidence of exploitation; its absence is
+	// not evidence of the opposite.
+	if len(list(vuln, "knownExploited")) > 0 {
+		detail.ExploitAvailable = boolPtr(true)
+	}
+	return detail
 }
 
 func digestFromText(values ...string) string {
