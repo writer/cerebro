@@ -39,6 +39,9 @@ type finalizeContext struct {
 	BatchID        string
 	MappingVersion int
 	IngestedAt     time.Time
+	// redact memoizes redaction across the drafts of one batch; nil
+	// redacts every value directly.
+	redact *redactor
 }
 
 // finalizeDraft normalizes, bounds, identifies, and validates one draft. It
@@ -51,8 +54,8 @@ func finalizeDraft(draft Draft, ctx finalizeContext) (*ports.VulnerabilityObserv
 	if obs.CVSSScore != nil && !validScore(*obs.CVSSScore) {
 		obs.CVSSScore = nil
 	}
-	obs.Title = clean(redactTokens(obs.Title), maxTitleBytes)
-	obs.Description = clean(redactTokens(obs.Description), maxDescriptionBytes)
+	obs.Title = ctx.redact.tokens(obs.Title, maxTitleBytes)
+	obs.Description = ctx.redact.tokens(obs.Description, maxDescriptionBytes)
 	obs.CheckID = clean(obs.CheckID, maxCheckIDBytes)
 	if obs.Context.SuppressedUntil == nil {
 		// A suppression end is a deadline, so unlike observation times it is
@@ -62,8 +65,8 @@ func finalizeDraft(draft Draft, ctx finalizeContext) (*ports.VulnerabilityObserv
 	if obs.Context.SourceUpdatedAt == nil {
 		obs.Context.SourceUpdatedAt = parseTimestamp(draft.RawSourceUpdatedAt, ctx.IngestedAt)
 	}
-	normalizeContext(&obs.Context, ctx.IngestedAt)
-	obs.RawRecord = boundedRawRecord(draft.Raw)
+	normalizeContext(&obs.Context, ctx.IngestedAt, ctx.redact)
+	obs.RawRecord = boundedRawRecord(draft.Raw, ctx.redact)
 	obs.SourceRecordID = clean(obs.SourceRecordID, maxShortFieldBytes)
 	obs.Scanner = clean(obs.Scanner, 128)
 	obs.CVSSVector = clean(obs.CVSSVector, 256)
@@ -130,7 +133,7 @@ func finalizeDraft(draft Draft, ctx finalizeContext) (*ports.VulnerabilityObserv
 		if name == "" {
 			continue
 		}
-		attributes[name] = clean(redactEvidence(obs.Attributes[key]), maxAttributeValueBytes)
+		attributes[name] = ctx.redact.evidence(obs.Attributes[key], maxAttributeValueBytes)
 	}
 	if obs.SourceRecordID == "" {
 		obs.SourceRecordID = "derived:" + shortHash(obs.PrimaryVulnerabilityID, strings.ToLower(obs.Title), obs.AssetIdentifier, obs.ImageDigest, obs.PackageName, obs.PackageVersion, obs.Location)

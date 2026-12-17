@@ -1,6 +1,7 @@
 package vulnpipeline
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -143,8 +144,9 @@ func finalizeAll(t *testing.T, format string, payload string) []*ports.Vulnerabi
 		t.Fatal(err)
 	}
 	out := make([]*ports.VulnerabilityObservation, 0, len(drafts))
+	finalize := finalizeContext{TenantID: "t", ProfileID: "p", SourceID: "s", Format: format, IngestedAt: time.Now(), redact: newRedactor()}
 	for _, draft := range drafts {
-		observation, problem := finalizeDraft(draft, finalizeContext{TenantID: "t", ProfileID: "p", SourceID: "s", Format: format, IngestedAt: time.Now()})
+		observation, problem := finalizeDraft(draft, finalize)
 		if problem != "" {
 			t.Fatalf("finalize problem = %q", problem)
 		}
@@ -206,8 +208,53 @@ func TestSARIFFillsCommonModel(t *testing.T) {
 		t.Errorf("locations = %v", labels)
 	}
 	evidence := got.Context.Evidence
-	if evidence == nil || evidence.Detail != "This query depends on a user-provided value." || len(evidence.Extracted) != 1 || evidence.Extracted[0] != "db.Query(q)" {
+	if evidence == nil || evidence.Detail != "This query depends on a user-provided value." || len(evidence.Extracted) != 0 {
 		t.Errorf("evidence = %+v", evidence)
+	}
+	if strings.Contains(got.RawRecord, "db.Query(q)") {
+		t.Errorf("raw record keeps the region snippet: %s", got.RawRecord)
+	}
+}
+
+// A secret scanner's SARIF snippet is the matched secret, in no shape the
+// redactors know; it must not reach evidence or the raw record.
+func TestSARIFSecretSnippetIsNotStored(t *testing.T) {
+	matched := strings.Repeat("Q7v", 7)
+	payload := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"gitleaks","rules":[{"id":"generic-api-key"}]}},
+		"results":[{"ruleId":"generic-api-key","message":{"text":"generic-api-key has detected secret for file app/config.go."},
+			"locations":[{"physicalLocation":{"artifactLocation":{"uri":"app/config.go"},
+				"region":{"startLine":4,"snippet":{"text":"` + matched + `"},"contextRegion":{"snippet":{"text":"key := \"` + matched + `\""}}}}}]}]}]}`
+	observations := finalizeAll(t, FormatSARIF, payload)
+	if len(observations) != 1 {
+		t.Fatalf("observations = %d", len(observations))
+	}
+	encoded, err := json.Marshal(observations[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), matched) {
+		t.Fatalf("observation stores the snippet secret: %s", encoded)
+	}
+}
+
+// Trivy's CauseMetadata.Code holds the flagged source lines, which can carry
+// the hardcoded credential; Highlighted also wraps keys in ANSI color codes.
+func TestTrivyMisconfigRawRecordOmitsSourceLines(t *testing.T) {
+	sourceLine := strings.Repeat("Z9k", 7)
+	payload := `{"ArtifactName":"infra","ArtifactType":"filesystem","Results":[{"Target":"main.tf","Class":"config","Type":"terraform",
+		"Misconfigurations":[{"ID":"AVD-AWS-0001","AVDID":"AVD-AWS-0001","Title":"Hardcoded database password","Status":"FAIL","Severity":"HIGH",
+			"CauseMetadata":{"Resource":"aws_db_instance.main","StartLine":3,"EndLine":3,"Code":{"Lines":[
+				{"Number":3,"Content":"  db_secret_value = \"` + sourceLine + `\"","Highlighted":"  \u001b[38;5;33mpassword\u001b[0m = \"` + sourceLine + `\""}]}}}]}]}`
+	observations := finalizeAll(t, FormatTrivy, payload)
+	if len(observations) != 1 {
+		t.Fatalf("observations = %d", len(observations))
+	}
+	raw := observations[0].RawRecord
+	if raw == "" || !strings.Contains(raw, "aws_db_instance.main") {
+		t.Fatalf("raw record lost the cause resource: %s", raw)
+	}
+	if strings.Contains(raw, sourceLine) || strings.Contains(raw, `"Code"`) {
+		t.Fatalf("raw record keeps the source lines: %s", raw)
 	}
 }
 

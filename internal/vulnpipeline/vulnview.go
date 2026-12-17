@@ -380,8 +380,10 @@ func vulnviewTemplate(record vulnviewRecord) (Draft, bool) {
 	obs.Context.Network = network
 	evidence := &ports.VulnerabilityEvidence{
 		Detail:       text(fields, "matcher-name"),
-		Extracted:    scalarStrings(fields["extracted-results"]),
 		Reproduction: text(fields, "curl-command"),
+	}
+	if !vulnviewSecretTemplate(templateID, obs.Context.Tags) {
+		evidence.Extracted = scalarStrings(fields["extracted-results"])
 	}
 	obs.Context.Evidence = evidence
 	return draft, true
@@ -560,6 +562,23 @@ func vulnviewTags(value any) []string {
 		}
 	}
 	return out
+}
+
+// vulnviewSecretWords mark templates whose extracted values are credentials
+// (token, key, and config exposures). Their extractions are dropped rather
+// than stored: the matched value usually has no shape the redactors know.
+var vulnviewSecretWords = []string{"exposure", "token", "secret", "key", "credential", "password", "leak"}
+
+func vulnviewSecretTemplate(templateID string, tags []string) bool {
+	for _, value := range append([]string{templateID}, tags...) {
+		lowered := strings.ToLower(value)
+		for _, word := range vulnviewSecretWords {
+			if strings.Contains(lowered, word) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // vulnviewRemediation reads remediation guidance written as text, a list of

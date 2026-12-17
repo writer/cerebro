@@ -630,7 +630,11 @@ func normalizeSARIF(document any) ([]Draft, error) {
 				obs.Observation.Location = uri + ":" + line
 			}
 			obs.Observation.Context.Code = sarifCode(result, repository, branch, commit)
-			obs.Observation.Context.Evidence = sarifEvidence(result, text(message, "text"))
+			// Region snippets are not kept: for secret scanners the snippet is
+			// the matched secret itself.
+			if detail := text(message, "text"); detail != "" {
+				obs.Observation.Context.Evidence = &ports.VulnerabilityEvidence{Detail: detail}
+			}
 			obs.Observation.AssetIdentifier = firstNonEmpty(repository, uri)
 			obs.Observation.AssetType = "repository"
 			if repository == "" {
@@ -765,20 +769,6 @@ flows:
 		}
 	}
 	return code
-}
-
-func sarifEvidence(result map[string]any, message string) *ports.VulnerabilityEvidence {
-	evidence := &ports.VulnerabilityEvidence{Detail: message}
-	for _, locationValue := range list(result, "locations") {
-		location, _ := locationValue.(map[string]any)
-		if _, region := sarifPhysical(location); region != nil {
-			if snippet := nestedText(region, "snippet", "text"); snippet != "" {
-				evidence.Extracted = []string{snippet}
-				break
-			}
-		}
-	}
-	return evidence
 }
 
 func sarifLocation(result map[string]any) (string, string) {
@@ -1180,7 +1170,7 @@ func normalizeTrivy(document any) ([]Draft, error) {
 				continue
 			}
 			id := firstNonEmpty(text(misconfig, "AVDID"), text(misconfig, "ID"))
-			obs := Draft{Raw: misconfig, SeverityScale: SeverityScaleLabelOnly}
+			obs := Draft{Raw: trivyMisconfigRaw(misconfig), SeverityScale: SeverityScaleLabelOnly}
 			obs.Observation.Scanner = "trivy"
 			obs.Observation.Class = ClassCloudConfig
 			obs.Observation.Title = firstNonEmpty(text(misconfig, "Title"), id)
@@ -1214,6 +1204,31 @@ func trivyFixAvailable(fixedVersion string, status string) *bool {
 		return boolPtr(false)
 	}
 	return nil
+}
+
+// trivyMisconfigRaw is the misconfiguration without CauseMetadata.Code, the
+// offending source lines, which can hold the hardcoded credential the check
+// flagged.
+func trivyMisconfigRaw(misconfig map[string]any) map[string]any {
+	cause, ok := misconfig["CauseMetadata"].(map[string]any)
+	if !ok {
+		return misconfig
+	}
+	if _, hasCode := cause["Code"]; !hasCode {
+		return misconfig
+	}
+	trimmedCause := make(map[string]any, len(cause))
+	for key, value := range cause {
+		if key != "Code" {
+			trimmedCause[key] = value
+		}
+	}
+	raw := make(map[string]any, len(misconfig))
+	for key, value := range misconfig {
+		raw[key] = value
+	}
+	raw["CauseMetadata"] = trimmedCause
+	return raw
 }
 
 // trivyMisconfigContext deliberately ignores CauseMetadata.Code, which holds

@@ -3,6 +3,7 @@ package vulnpipeline
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +75,7 @@ func TestBoundedRawRecordRedactsAndStaysValidJSON(t *testing.T) {
 		"nested_token":  []any{map[string]any{"token": "t0k3n"}},
 		"invalid_utf_8": "a\xffb",
 	}
-	raw := boundedRawRecord(record)
+	raw := boundedRawRecord(record, nil)
 	if raw == "" || len(raw) > maxRawRecordBytes || !json.Valid([]byte(raw)) {
 		t.Fatalf("raw record len=%d valid=%v", len(raw), json.Valid([]byte(raw)))
 	}
@@ -83,7 +84,7 @@ func TestBoundedRawRecordRedactsAndStaysValidJSON(t *testing.T) {
 			t.Fatalf("raw record still contains %q: %s", leak, raw)
 		}
 	}
-	if boundedRawRecord(nil) != "" {
+	if boundedRawRecord(nil, nil) != "" {
 		t.Fatal("nil record should render empty")
 	}
 }
@@ -117,7 +118,7 @@ func TestNormalizeContextBoundsAndDropsEmptyBlocks(t *testing.T) {
 		Evidence:        &ports.VulnerabilityEvidence{Extracted: []string{" "}},
 		SourceUpdatedAt: &future,
 	}
-	normalizeContext(&detail, now)
+	normalizeContext(&detail, now, nil)
 	if detail.SourceURL != "" || len(detail.Impact) != maxProseBytes || strings.Join(detail.Tags, ",") != "a,b" {
 		t.Fatalf("scalars = %q %d %v", detail.SourceURL, len(detail.Impact), detail.Tags)
 	}
@@ -240,5 +241,94 @@ func TestGenericMappingFillsCommonModel(t *testing.T) {
 	}
 	if detail.Code != nil || detail.Evidence != nil {
 		t.Fatalf("unmapped blocks should be nil: %+v", detail)
+	}
+}
+
+func TestRedactEvidenceSeesThroughANSIColorCodes(t *testing.T) {
+	highlighted := "\x1b[38;5;33mpassword\x1b[0m = \"Zx7Pq2Wm9Lk4\""
+	if got := redactEvidence(highlighted); strings.Contains(got, "Zx7Pq2Wm9Lk4") {
+		t.Fatalf("redactEvidence(%q) = %q", highlighted, got)
+	}
+}
+
+// Adapters share one long string across every record that references it, so
+// redaction must not scan past what any field can keep.
+func TestRedactionInputIsBounded(t *testing.T) {
+	long := strings.Repeat("a", 4*maxRedactInputBytes) + " Bearer " + strings.Repeat("b", 40)
+	for name, redact := range map[string]func(string) string{"tokens": redactTokens, "evidence": redactEvidence} {
+		if got := redact(long); len(got) > maxRedactInputBytes {
+			t.Fatalf("%s: output %d bytes, want at most %d", name, len(got), maxRedactInputBytes)
+		}
+	}
+	if maxRedactInputBytes < 2*max(maxProseBytes, maxDescriptionBytes, maxEvidenceBlockBytes) {
+		t.Fatalf("maxRedactInputBytes %d leaves no margin over the field limits", maxRedactInputBytes)
+	}
+}
+
+func TestRawRecordOmitsCapturedSourceText(t *testing.T) {
+	raw := boundedRawRecord(map[string]any{
+		"region":            map[string]any{"startLine": 4, "snippet": map[string]any{"text": "Zx7Pq2Wm9Lk4"}},
+		"extracted-results": []any{"Zx7Pq2Wm9Lk4"},
+		"Highlighted":       "Zx7Pq2Wm9Lk4",
+		"template-id":       "generic-tokens",
+	}, nil)
+	if strings.Contains(raw, "Zx7Pq2Wm9Lk4") || !strings.Contains(raw, "generic-tokens") || !strings.Contains(raw, `"startLine":4`) {
+		t.Fatalf("raw record = %s", raw)
+	}
+}
+
+func TestVulnviewSecretTemplateKeepsOnlyNonSecretExtractions(t *testing.T) {
+	for _, tc := range []struct {
+		id     string
+		tags   []string
+		secret bool
+	}{
+		{"tech-detect", []string{"tech"}, false},
+		{"nginx-version", []string{"tech", "nginx"}, false},
+		{"exposed-config", []string{"config", "exposure"}, true},
+		{"slack-webhook", []string{"token", "slack"}, true},
+		{"aws-access-key-value", []string{"aws"}, true},
+	} {
+		if got := vulnviewSecretTemplate(tc.id, tc.tags); got != tc.secret {
+			t.Errorf("vulnviewSecretTemplate(%q, %v) = %v, want %v", tc.id, tc.tags, got, tc.secret)
+		}
+	}
+}
+
+func TestNetworkURLMustBeHTTP(t *testing.T) {
+	network := normalizeNetwork(&ports.VulnerabilityNetworkContext{Host: "app.example.com", URL: "javascript:alert(1)"}, nil)
+	if network == nil || network.URL != "" || network.Host != "app.example.com" {
+		t.Fatalf("network = %+v", network)
+	}
+}
+
+func TestRedactorMemoMatchesDirectRedaction(t *testing.T) {
+	r := newRedactor()
+	long := strings.Repeat("context ", 100) + "Authorization: Bearer " + strings.Repeat("k", 40) + " password=hunter22 " + fakeGitHubToken
+	for _, kind := range []redactionKind{redactKindTokens, redactKindEvidence, redactKindRaw} {
+		for _, limit := range []int{64, 512, maxProseBytes} {
+			want := redactBounded(kind, long, limit)
+			for range 3 {
+				if got := r.apply(kind, long, limit); got != want {
+					t.Fatalf("kind %d limit %d: memo = %q, direct = %q", kind, limit, got, want)
+				}
+			}
+			if strings.Contains(want, fakeGitHubToken) {
+				t.Fatalf("kind %d limit %d kept the token: %q", kind, limit, want)
+			}
+		}
+	}
+	if (*redactor)(nil).tokens(long, 64) != redactBounded(redactKindTokens, long, 64) {
+		t.Fatal("nil redactor differs from direct redaction")
+	}
+}
+
+func TestRedactorMemoStaysWithinBudget(t *testing.T) {
+	r := newRedactor()
+	for i := range maxMemoBytes/(maxProseBytes+memoEntryOverhead) + 50 {
+		r.tokens(strconv.Itoa(i)+strings.Repeat("x", maxProseBytes), maxProseBytes)
+		if r.bytes > maxMemoBytes {
+			t.Fatalf("memo holds %d bytes, budget %d", r.bytes, maxMemoBytes)
+		}
 	}
 }

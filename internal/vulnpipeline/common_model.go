@@ -30,13 +30,13 @@ const (
 
 // normalizeContext cleans, redacts, and bounds the common detail model in
 // place. Empty blocks become nil so they are omitted from storage and views.
-func normalizeContext(detail *ports.VulnerabilityContext, now time.Time) {
+func normalizeContext(detail *ports.VulnerabilityContext, now time.Time, r *redactor) {
 	detail.CheckName = clean(detail.CheckName, maxTitleBytes)
-	detail.SourceURL = httpURL(detail.SourceURL)
+	detail.SourceURL = r.httpURL(detail.SourceURL)
 	detail.ScanID = clean(detail.ScanID, maxCheckIDBytes)
-	detail.Impact = clean(redactTokens(detail.Impact), maxProseBytes)
+	detail.Impact = r.tokens(detail.Impact, maxProseBytes)
 	detail.Tags = normalizeTags(detail.Tags)
-	detail.StatusNote = clean(redactTokens(detail.StatusNote), maxStatusNoteBytes)
+	detail.StatusNote = r.tokens(detail.StatusNote, maxStatusNoteBytes)
 	if detail.SuppressedUntil != nil && detail.SuppressedUntil.IsZero() {
 		detail.SuppressedUntil = nil
 	}
@@ -61,20 +61,20 @@ func normalizeContext(detail *ports.VulnerabilityContext, now time.Time) {
 			detail.VendorScore = nil
 		}
 	}
-	detail.Remediation = normalizeRemediation(detail.Remediation)
+	detail.Remediation = normalizeRemediation(detail.Remediation, r)
 	detail.Cloud = normalizeCloud(detail.Cloud)
-	detail.Network = normalizeNetwork(detail.Network)
-	detail.Code = normalizeCode(detail.Code)
+	detail.Network = normalizeNetwork(detail.Network, r)
+	detail.Code = normalizeCode(detail.Code, r)
 	detail.Compliance = normalizeCompliance(detail.Compliance)
-	detail.Evidence = normalizeEvidence(detail.Evidence)
+	detail.Evidence = normalizeEvidence(detail.Evidence, r)
 }
 
-func normalizeRemediation(value *ports.VulnerabilityRemediation) *ports.VulnerabilityRemediation {
+func normalizeRemediation(value *ports.VulnerabilityRemediation, r *redactor) *ports.VulnerabilityRemediation {
 	if value == nil {
 		return nil
 	}
-	value.Guidance = clean(redactTokens(value.Guidance), maxProseBytes)
-	value.FixReference = httpURL(value.FixReference)
+	value.Guidance = r.tokens(value.Guidance, maxProseBytes)
+	value.FixReference = r.httpURL(value.FixReference)
 	value.Effort = strings.ToLower(clean(value.Effort, 64))
 	if value.Guidance == "" && value.FixAvailable == nil && value.FixReference == "" && value.Effort == "" {
 		return nil
@@ -99,7 +99,7 @@ func normalizeCloud(value *ports.VulnerabilityCloudContext) *ports.Vulnerability
 	return value
 }
 
-func normalizeNetwork(value *ports.VulnerabilityNetworkContext) *ports.VulnerabilityNetworkContext {
+func normalizeNetwork(value *ports.VulnerabilityNetworkContext, r *redactor) *ports.VulnerabilityNetworkContext {
 	if value == nil {
 		return nil
 	}
@@ -117,7 +117,7 @@ func normalizeNetwork(value *ports.VulnerabilityNetworkContext) *ports.Vulnerabi
 	}
 	value.Protocol = strings.ToLower(clean(value.Protocol, 16))
 	value.Service = strings.ToLower(clean(value.Service, 64))
-	value.URL = clean(redactTokens(value.URL), maxURLBytes)
+	value.URL = r.httpURL(value.URL)
 	value.Method = strings.ToUpper(clean(value.Method, 16))
 	if value.Method != "" && strings.IndexFunc(value.Method, func(r rune) bool { return r < 'A' || r > 'Z' }) >= 0 {
 		value.Method = ""
@@ -128,11 +128,11 @@ func normalizeNetwork(value *ports.VulnerabilityNetworkContext) *ports.Vulnerabi
 	return value
 }
 
-func normalizeCode(value *ports.VulnerabilityCodeContext) *ports.VulnerabilityCodeContext {
+func normalizeCode(value *ports.VulnerabilityCodeContext, r *redactor) *ports.VulnerabilityCodeContext {
 	if value == nil {
 		return nil
 	}
-	value.Repository = clean(redactTokens(value.Repository), maxShortFieldBytes)
+	value.Repository = r.tokens(value.Repository, maxShortFieldBytes)
 	value.Branch = clean(value.Branch, 256)
 	value.Commit = clean(value.Commit, 64)
 	value.File = clean(value.File, maxResourceIDBytes)
@@ -204,21 +204,21 @@ func normalizeCompliance(values []ports.VulnerabilityCompliance) []ports.Vulnera
 	return out
 }
 
-func normalizeEvidence(value *ports.VulnerabilityEvidence) *ports.VulnerabilityEvidence {
+func normalizeEvidence(value *ports.VulnerabilityEvidence, r *redactor) *ports.VulnerabilityEvidence {
 	if value == nil {
 		return nil
 	}
-	value.Detail = clean(redactEvidence(value.Detail), maxEvidenceDetailBytes)
-	value.Analysis = clean(redactTokens(value.Analysis), maxProseBytes)
-	value.Request = clean(redactEvidence(value.Request), maxEvidenceBlockBytes)
-	value.Response = clean(redactEvidence(value.Response), maxEvidenceBlockBytes)
-	value.Reproduction = clean(redactEvidence(value.Reproduction), maxEvidenceDetailBytes)
+	value.Detail = r.evidence(value.Detail, maxEvidenceDetailBytes)
+	value.Analysis = r.tokens(value.Analysis, maxProseBytes)
+	value.Request = r.evidence(value.Request, maxEvidenceBlockBytes)
+	value.Response = r.evidence(value.Response, maxEvidenceBlockBytes)
+	value.Reproduction = r.evidence(value.Reproduction, maxEvidenceDetailBytes)
 	extracted := []string{}
 	for _, item := range value.Extracted {
 		if len(extracted) >= maxExtractedItems {
 			break
 		}
-		if item = clean(redactEvidence(item), maxExtractedItemBytes); item != "" {
+		if item = r.evidence(item, maxExtractedItemBytes); item != "" {
 			extracted = append(extracted, item)
 		}
 	}
@@ -251,8 +251,8 @@ func normalizeTags(values []string) []string {
 }
 
 // httpURL keeps only absolute http(s) URLs, with credentials redacted.
-func httpURL(value string) string {
-	value = clean(redactTokens(value), maxURLBytes)
+func (r *redactor) httpURL(value string) string {
+	value = r.tokens(value, maxURLBytes)
 	lower := strings.ToLower(value)
 	if !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(lower, "http://") {
 		return ""

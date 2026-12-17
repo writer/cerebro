@@ -290,7 +290,9 @@ func TestNormalizeVulnviewNucleiRecord(t *testing.T) {
 		t.Fatalf("network = %+v", network)
 	}
 	evidence := obs.Context.Evidence
-	if evidence == nil || evidence.Detail != "status-200" || strings.Join(evidence.Extracted, "|") != "env: production" || !strings.HasPrefix(evidence.Reproduction, "curl -X GET") {
+	// An exposure template's extractions can be the exposed secret, so they
+	// are dropped.
+	if evidence == nil || evidence.Detail != "status-200" || len(evidence.Extracted) != 0 || !strings.HasPrefix(evidence.Reproduction, "curl -X GET") {
 		t.Fatalf("evidence = %+v", evidence)
 	}
 	if strings.Join(obs.Context.Tags, ",") != "exposure,config" || obs.Context.Remediation == nil || obs.Context.Remediation.Guidance != "Remove the file from the web root" {

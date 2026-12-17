@@ -58,8 +58,29 @@ func combinedPattern(rules []redactionRule) *regexp.Regexp {
 // minRedactableBytes is shorter than any value the rules can match.
 const minRedactableBytes = 6
 
+// maxRedactInputBytes caps the text a redactor scans. Every caller truncates
+// the result to at most 8 KiB, and adapters share one long string (a rule
+// description, a template) across every record that references it, so
+// scanning past this bound only multiplies cost. The margin above the largest
+// field limit keeps a credential that straddles that limit matchable.
+const maxRedactInputBytes = 64 << 10
+
+// ansiEscape matches terminal color and cursor sequences, which scanners such
+// as Trivy put inside highlighted source lines; left in place they split a
+// key from its value and defeat the key/value rules.
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
+func redactionInput(value string) string {
+	value = truncate(value, maxRedactInputBytes)
+	if strings.IndexByte(value, '\x1b') >= 0 {
+		value = ansiEscape.ReplaceAllString(value, "")
+	}
+	return value
+}
+
 // redactTokens removes credential-shaped values from free text.
 func redactTokens(value string) string {
+	value = redactionInput(value)
 	if len(value) < minRedactableBytes || !anyTokenRule.MatchString(value) {
 		return value
 	}
@@ -69,10 +90,106 @@ func redactTokens(value string) string {
 // redactEvidence removes credential-shaped values plus credential headers and
 // key/value pairs from scanner evidence.
 func redactEvidence(value string) string {
+	value = redactionInput(value)
 	if len(value) < minRedactableBytes || !anyEvidenceRule.MatchString(value) {
 		return value
 	}
 	return applyRedaction(applyRedaction(value, tokenRules), evidenceRules)
+}
+
+type redactionKind uint8
+
+const (
+	redactKindTokens redactionKind = iota
+	redactKindEvidence
+	redactKindRaw
+)
+
+const (
+	// Shorter values cost less to redact than to hash and store.
+	minMemoizedBytes = 256
+	// Keys are substrings of the decoded payload and cost nothing extra; the
+	// budget counts outputs, each at most its field limit, plus per-entry
+	// overhead. Outputs of one MaxPayloadBytes payload fit, so a single batch
+	// never evicts; the bound only matters for memory.
+	maxMemoBytes      = 48 << 20
+	memoEntryOverhead = 64
+	redactMarginBytes = 1024
+)
+
+type redactionKey struct {
+	kind  redactionKind
+	limit int
+	text  string
+}
+
+// redactor memoizes redaction for one batch. Adapters fan one long string (a
+// SARIF rule description, a nuclei template, an advisory with many affected
+// packages) out to every record that references it, and a redaction scan
+// costs far more than a lookup, so without the memo a small payload can
+// demand gigabytes of scanning. A nil redactor redacts directly.
+type redactor struct {
+	memo  map[redactionKey]string
+	bytes int
+}
+
+func newRedactor() *redactor {
+	return &redactor{memo: map[redactionKey]string{}}
+}
+
+// tokens returns clean(redactTokens(value), limit).
+func (r *redactor) tokens(value string, limit int) string {
+	return r.apply(redactKindTokens, value, limit)
+}
+
+// evidence returns clean(redactEvidence(value), limit).
+func (r *redactor) evidence(value string, limit int) string {
+	return r.apply(redactKindEvidence, value, limit)
+}
+
+// raw returns rawRecordText(redactEvidence(value), limit).
+func (r *redactor) raw(value string, limit int) string {
+	return r.apply(redactKindRaw, value, limit)
+}
+
+func (r *redactor) apply(kind redactionKind, value string, limit int) string {
+	// The output keeps at most limit bytes, so nothing past limit plus a
+	// margin (for a credential that straddles the cut) can change it. The cut
+	// value is therefore an exact key, and hashing it stays cheap however
+	// long the input is.
+	value = truncate(value, min(maxRedactInputBytes, limit+redactMarginBytes))
+	if r == nil || len(value) < minMemoizedBytes {
+		return redactBounded(kind, value, limit)
+	}
+	key := redactionKey{kind: kind, limit: limit, text: value}
+	if out, ok := r.memo[key]; ok {
+		return out
+	}
+	out := redactBounded(kind, value, limit)
+	cost := len(out) + memoEntryOverhead
+	for r.bytes+cost > maxMemoBytes && len(r.memo) > 0 {
+		// Evict an arbitrary entry so a string that keeps recurring is
+		// still cached after the memo fills.
+		for evicted, evictedOut := range r.memo {
+			delete(r.memo, evicted)
+			r.bytes -= len(evictedOut) + memoEntryOverhead
+			break
+		}
+	}
+	r.memo[key] = out
+	r.bytes += cost
+	return out
+}
+
+func redactBounded(kind redactionKind, value string, limit int) string {
+	switch kind {
+	case redactKindEvidence:
+		return clean(redactEvidence(value), limit)
+	case redactKindRaw:
+		return rawRecordText(redactEvidence(value), limit)
+	default:
+		return clean(redactTokens(value), limit)
+	}
 }
 
 func applyRedaction(value string, rules []redactionRule) string {
@@ -108,6 +225,18 @@ func sensitiveKey(key string) bool {
 	return false
 }
 
+// capturedSourceKeys name values that hold text a scanner copied out of the
+// scanned target: SARIF snippets, highlighted source lines, and values a
+// template extracted. For secret scanners that text is the secret itself,
+// with no key or shape the redactors could recognize, so it is never kept.
+var capturedSourceKeys = map[string]bool{
+	"snippet": true, "highlighted": true, "extractedresults": true,
+}
+
+func capturedSourceKey(key string) bool {
+	return capturedSourceKeys[strings.NewReplacer("-", "", "_", "", " ", "", ".", "").Replace(strings.ToLower(key))]
+}
+
 const (
 	maxRawRecordBytes       = 16 * 1024
 	maxRawRecordDepth       = 8
@@ -119,7 +248,7 @@ const (
 // boundedRawRecord renders a source record as redacted JSON within
 // maxRawRecordBytes. Oversized values are pruned structurally, so the result
 // stays valid JSON; a record that cannot fit is dropped.
-func boundedRawRecord(record any) string {
+func boundedRawRecord(record any, r *redactor) string {
 	if record == nil {
 		return ""
 	}
@@ -128,7 +257,7 @@ func boundedRawRecord(record any) string {
 		{512, 10},
 		{128, 3},
 	} {
-		pruned := pruneRawValue(record, 0, limits.text, limits.items)
+		pruned := pruneRawValue(record, 0, limits.text, limits.items, r)
 		encoded, err := json.Marshal(pruned)
 		if err != nil {
 			return ""
@@ -143,7 +272,7 @@ func boundedRawRecord(record any) string {
 	return ""
 }
 
-func pruneRawValue(value any, depth int, textLimit int, itemLimit int) any {
+func pruneRawValue(value any, depth int, textLimit int, itemLimit int, r *redactor) any {
 	if depth >= maxRawRecordDepth {
 		return "[truncated]"
 	}
@@ -159,25 +288,25 @@ func pruneRawValue(value any, depth int, textLimit int, itemLimit int) any {
 			if name == "" {
 				continue
 			}
-			if sensitiveKey(key) {
+			if sensitiveKey(key) || capturedSourceKey(key) {
 				out[name] = redactedMarker
 				continue
 			}
-			out[name] = pruneRawValue(typed[key], depth+1, textLimit, itemLimit)
+			out[name] = pruneRawValue(typed[key], depth+1, textLimit, itemLimit, r)
 		}
 		return out
 	case []any:
 		limit := min(len(typed), itemLimit)
 		out := make([]any, 0, limit+1)
 		for _, item := range typed[:limit] {
-			out = append(out, pruneRawValue(item, depth+1, textLimit, itemLimit))
+			out = append(out, pruneRawValue(item, depth+1, textLimit, itemLimit, r))
 		}
 		if len(typed) > limit {
 			out = append(out, "[truncated]")
 		}
 		return out
 	case string:
-		return rawRecordText(redactEvidence(typed), textLimit)
+		return r.raw(typed, textLimit)
 	case json.Number, float64, bool, nil:
 		return typed
 	default:
