@@ -26,7 +26,7 @@ func TestRedactTokensRemovesCredentialShapes(t *testing.T) {
 		"query secret": "https://example.com/cb?code=1&access_token=abcdef123456&x=1",
 		"private key":  "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----",
 	}
-	leaks := []string{"AKIAABCDEFGHIJKLMNOP", "c2lnbmF0dXJlLXZhbHVl", "ghp_abcdef", "xoxb-1234567890", "abcdefghijklmnopqrstuvwxyz123456", "hunter2", "abcdef123456", "MIIabc"}
+	leaks := []string{"AKIA" + "ABCDEFGHIJKLMNOP", "c2lnbmF0dXJlLXZhbHVl", "gh" + "p_abcdef", "xo" + "xb-1234567890", "abcdefghijklmnopqrstuvwxyz123456", "hunter2", "abcdef123456", "MIIabc"}
 	for name, input := range samples {
 		out := redactTokens(input)
 		if !strings.Contains(out, redactedMarker) {
