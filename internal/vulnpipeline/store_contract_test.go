@@ -201,6 +201,7 @@ var storeContractCases = map[string]func(t *testing.T, store ports.Vulnerability
 	"tampered cursor is an invalid request":              contractTamperedCursor,
 	"filters and summary agree across stores":            contractFiltersAndSummary,
 	"long-resolved observations are pruned":              contractResolvedRetention,
+	"common detail model round trips and filters":        contractCommonModel,
 }
 
 func TestStoreContractCases(t *testing.T) {
@@ -754,6 +755,103 @@ func contractFiltersAndSummary(t *testing.T, store ports.VulnerabilityPipelineSt
 		if source.LastIngestAt == nil {
 			t.Fatalf("source %s has no last ingest time", source.SourceID)
 		}
+	}
+}
+
+func contractCommonModel(t *testing.T, store ports.VulnerabilityPipelineStore, tenantID string, onPostgres bool) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	until := now.Add(30 * 24 * time.Hour)
+	cloud := contractObservation(tenantID, "cm-cloud", "cloud", now)
+	cloud.Scanner, cloud.AssetType, cloud.CheckID = "Prowler", "awspolicy", "iam_no_admin"
+	cloud.RawRecord = `{"check":"iam_no_admin","nested":{"n":1}}`
+	cloud.Context = ports.VulnerabilityContext{
+		CheckName: "No admin policies", Impact: "Full account takeover", Tags: []string{"iam"},
+		ExploitAvailable: boolPtr(true), VendorScore: &ports.VulnerabilityVendorScore{Name: "vpr", Score: 7.4},
+		Remediation:     &ports.VulnerabilityRemediation{Guidance: "Detach the policy", FixAvailable: boolPtr(true)},
+		Cloud:           &ports.VulnerabilityCloudContext{Provider: "aws", AccountID: "111", Region: "us-east-1", ResourceID: "arn:x"},
+		Compliance:      []ports.VulnerabilityCompliance{{Framework: "CIS", Controls: []string{"1.16"}}},
+		Evidence:        &ports.VulnerabilityEvidence{Detail: "policy allows *:*", Extracted: []string{"*:*"}},
+		StatusNote:      "accepted\x00risk",
+		SuppressedUntil: &until,
+	}
+	network := contractObservation(tenantID, "cm-net", "network", now)
+	network.Scanner = "nuclei"
+	network.Context = ports.VulnerabilityContext{
+		Network:     &ports.VulnerabilityNetworkContext{Host: "a.example", Port: 443, Protocol: "tcp"},
+		Code:        &ports.VulnerabilityCodeContext{Repository: "org/repo", File: "main.go", StartLine: 3},
+		Remediation: &ports.VulnerabilityRemediation{FixAvailable: boolPtr(false)},
+	}
+	plain := contractObservation(tenantID, "cm-plain", "plain", now)
+	if _, err := store.UpsertVulnerabilityObservations(ctx, []*ports.VulnerabilityObservation{cloud, network, plain}); err != nil {
+		t.Fatal(err)
+	}
+
+	stored, err := store.GetVulnerabilityObservation(ctx, tenantID, "cm-cloud")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.CheckID != "iam_no_admin" || stored.Context.Cloud == nil || stored.Context.Cloud.AccountID != "111" ||
+		stored.Context.Evidence == nil || stored.Context.Evidence.Detail != "policy allows *:*" ||
+		stored.Context.Remediation == nil || stored.Context.Remediation.FixAvailable == nil || !*stored.Context.Remediation.FixAvailable ||
+		stored.Context.VendorScore == nil || stored.Context.VendorScore.Score != 7.4 ||
+		len(stored.Context.Compliance) != 1 || stored.Context.SuppressedUntil == nil || !stored.Context.SuppressedUntil.Equal(until) {
+		t.Fatalf("stored context = %+v", stored.Context)
+	}
+	if !strings.Contains(stored.RawRecord, `"iam_no_admin"`) {
+		t.Fatalf("raw record = %q", stored.RawRecord)
+	}
+	if onPostgres && stored.Context.StatusNote != "acceptedrisk" {
+		t.Fatalf("status note = %q; want NUL stripped", stored.Context.StatusNote)
+	}
+
+	page, err := store.ListVulnerabilityObservations(ctx, ports.VulnerabilityObservationFilter{TenantID: tenantID, CheckID: "iam_no_admin"})
+	if err != nil || len(page.Observations) != 1 {
+		t.Fatalf("check filter = %+v, %v", page, err)
+	}
+	listed := page.Observations[0]
+	if listed.Context.Evidence != nil || listed.RawRecord != "" {
+		t.Fatalf("list read returned evidence %+v or raw record %q", listed.Context.Evidence, listed.RawRecord)
+	}
+	if listed.Context.Cloud == nil || listed.Context.Remediation == nil || listed.Context.Impact == "" {
+		t.Fatalf("list read dropped non-evidence context: %+v", listed.Context)
+	}
+
+	count := func(filter ports.VulnerabilityObservationFilter) int {
+		t.Helper()
+		filter.TenantID = tenantID
+		page, err := store.ListVulnerabilityObservations(ctx, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(page.Observations)
+	}
+	checks := map[string][2]int{
+		"scanner case-insensitive": {count(ports.VulnerabilityObservationFilter{Scanners: []string{"prowler"}}), 1},
+		"scanners":                 {count(ports.VulnerabilityObservationFilter{Scanners: []string{"prowler", "nuclei"}}), 2},
+		"asset type":               {count(ports.VulnerabilityObservationFilter{AssetTypes: []string{"awspolicy"}}), 1},
+		"cloud provider":           {count(ports.VulnerabilityObservationFilter{CloudProvider: "aws"}), 1},
+		"cloud account":            {count(ports.VulnerabilityObservationFilter{CloudAccountID: "111"}), 1},
+		"cloud region":             {count(ports.VulnerabilityObservationFilter{CloudRegion: "us-east-1"}), 1},
+		"network host":             {count(ports.VulnerabilityObservationFilter{NetworkHost: "a.example"}), 1},
+		"repository":               {count(ports.VulnerabilityObservationFilter{CodeRepository: "org/repo"}), 1},
+		"exploit true":             {count(ports.VulnerabilityObservationFilter{ExploitAvailable: boolPtr(true)}), 1},
+		"exploit false skips null": {count(ports.VulnerabilityObservationFilter{ExploitAvailable: boolPtr(false)}), 0},
+		"fix false":                {count(ports.VulnerabilityObservationFilter{FixAvailable: boolPtr(false)}), 1},
+		"search check id":          {count(ports.VulnerabilityObservationFilter{Search: "no_admin"}), 1},
+		"unfiltered":               {count(ports.VulnerabilityObservationFilter{}), 3},
+	}
+	for name, check := range checks {
+		if check[0] != check[1] {
+			t.Errorf("%s filter = %d, want %d", name, check[0], check[1])
+		}
+	}
+	summary, err := store.SummarizeVulnerabilityObservations(ctx, tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.ByScanner["prowler"] != 1 || summary.ByScanner["nuclei"] != 1 || len(summary.ByScanner) != 2 {
+		t.Fatalf("by scanner = %+v", summary.ByScanner)
 	}
 }
 

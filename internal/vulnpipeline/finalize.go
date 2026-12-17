@@ -51,8 +51,19 @@ func finalizeDraft(draft Draft, ctx finalizeContext) (*ports.VulnerabilityObserv
 	if obs.CVSSScore != nil && !validScore(*obs.CVSSScore) {
 		obs.CVSSScore = nil
 	}
-	obs.Title = clean(obs.Title, maxTitleBytes)
-	obs.Description = clean(obs.Description, maxDescriptionBytes)
+	obs.Title = clean(redactTokens(obs.Title), maxTitleBytes)
+	obs.Description = clean(redactTokens(obs.Description), maxDescriptionBytes)
+	obs.CheckID = clean(obs.CheckID, maxCheckIDBytes)
+	if obs.Context.SuppressedUntil == nil {
+		// A suppression end is a deadline, so unlike observation times it is
+		// not clamped to the ingest clock.
+		obs.Context.SuppressedUntil = parseTimestamp(draft.RawSuppressedUntil, time.Time{})
+	}
+	if obs.Context.SourceUpdatedAt == nil {
+		obs.Context.SourceUpdatedAt = parseTimestamp(draft.RawSourceUpdatedAt, ctx.IngestedAt)
+	}
+	normalizeContext(&obs.Context, ctx.IngestedAt)
+	obs.RawRecord = boundedRawRecord(draft.Raw)
 	obs.SourceRecordID = clean(obs.SourceRecordID, maxShortFieldBytes)
 	obs.Scanner = clean(obs.Scanner, 128)
 	obs.CVSSVector = clean(obs.CVSSVector, 256)
@@ -119,7 +130,7 @@ func finalizeDraft(draft Draft, ctx finalizeContext) (*ports.VulnerabilityObserv
 		if name == "" {
 			continue
 		}
-		attributes[name] = clean(obs.Attributes[key], maxAttributeValueBytes)
+		attributes[name] = clean(redactEvidence(obs.Attributes[key]), maxAttributeValueBytes)
 	}
 	if obs.SourceRecordID == "" {
 		obs.SourceRecordID = "derived:" + shortHash(obs.PrimaryVulnerabilityID, strings.ToLower(obs.Title), obs.AssetIdentifier, obs.ImageDigest, obs.PackageName, obs.PackageVersion, obs.Location)
@@ -157,7 +168,7 @@ func storableText(obs ports.VulnerabilityObservation) bool {
 		obs.Severity, obs.SourceSeverity, obs.CVSSVector, obs.Status, obs.SourceStatus,
 		obs.AssetType, obs.AssetIdentifier, obs.AssetName, obs.ImageDigest,
 		obs.PackageEcosystem, obs.PackageName, obs.PackageVersion, obs.FixedVersion, obs.PackageURL,
-		obs.Location, obs.Scanner, obs.CorrelationKey,
+		obs.Location, obs.Scanner, obs.CorrelationKey, obs.CheckID,
 	}
 	values = append(values, obs.VulnerabilityIDs...)
 	values = append(values, obs.CWEs...)
@@ -207,8 +218,15 @@ func inferClass(obs ports.VulnerabilityObservation) string {
 		return ClassContainerImage
 	case obs.PackageName != "" || obs.PackageURL != "":
 		return ClassPackage
-	case strings.HasPrefix(identifier, "http://") || strings.HasPrefix(identifier, "https://"):
+	case obs.Context.Cloud != nil:
+		return ClassCloudConfig
+	case obs.Context.Code != nil:
+		return ClassCode
+	case strings.HasPrefix(identifier, "http://") || strings.HasPrefix(identifier, "https://"),
+		obs.Context.Network != nil && obs.Context.Network.URL != "":
 		return ClassWebApplication
+	case obs.Context.Network != nil:
+		return ClassHost
 	case obs.Location != "" && strings.ContainsAny(obs.Location, "/."):
 		return ClassCode
 	case obs.AssetIdentifier != "":

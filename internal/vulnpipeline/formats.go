@@ -2,10 +2,13 @@ package vulnpipeline
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/writer/cerebro/internal/ports"
 )
 
 // maxRecordsPerBatch bounds the records one delivery may carry. Exceeding it
@@ -200,6 +203,41 @@ var nativeMapping = &Mapping{
 	SeverityScale: SeverityScaleLabelOnly,
 }
 
+// nativeContext decodes the common detail model from a native record. The
+// native schema uses the same JSON names as the observation API, so a
+// producer can send exactly what consumers read back.
+func nativeContext(record map[string]any) (string, ports.VulnerabilityContext, error) {
+	detail := ports.VulnerabilityContext{}
+	subset := map[string]any{}
+	for _, key := range nativeContextKeys {
+		if value, ok := record[key]; ok && value != nil {
+			subset[key] = value
+		}
+	}
+	checkID, _ := record["check_id"].(string)
+	if len(subset) == 0 {
+		return checkID, detail, nil
+	}
+	encoded, err := json.Marshal(subset)
+	if err != nil {
+		return "", detail, fmt.Errorf("record detail fields cannot be encoded")
+	}
+	if err := json.Unmarshal(encoded, &detail); err != nil {
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) && typeErr.Field != "" {
+			return "", detail, fmt.Errorf("record field %q has the wrong type", typeErr.Field)
+		}
+		return "", detail, fmt.Errorf("record detail fields are invalid")
+	}
+	return checkID, detail, nil
+}
+
+var nativeContextKeys = []string{
+	"check_name", "source_url", "scan_id", "impact", "tags", "exploit_available", "vendor_score",
+	"remediation", "cloud", "network", "code", "compliance", "evidence",
+	"status_note", "suppressed_until", "source_updated_at",
+}
+
 func normalizeNative(document any) ([]Draft, error) {
 	root, _ := document.(map[string]any)
 	if root == nil {
@@ -221,6 +259,13 @@ func normalizeNative(document any) ([]Draft, error) {
 			if attributes, ok := record["attributes"].(map[string]any); ok {
 				drafts[i].Observation.Attributes = stringAttributes(attributes)
 			}
+			checkID, detail, err := nativeContext(record)
+			if err != nil {
+				drafts[i].Problem = err.Error()
+				continue
+			}
+			drafts[i].Observation.CheckID = checkID
+			drafts[i].Observation.Context = detail
 		}
 	}
 	return drafts, nil

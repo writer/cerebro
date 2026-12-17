@@ -360,19 +360,61 @@ func matchesFilter(observation *ports.VulnerabilityObservation, filter ports.Vul
 		len(filter.Classes) > 0 && !contains(filter.Classes, observation.Class),
 		filter.VulnerabilityID != "" && observation.PrimaryVulnerabilityID != filter.VulnerabilityID && !contains(observation.VulnerabilityIDs, filter.VulnerabilityID),
 		filter.AssetIdentifier != "" && observation.AssetIdentifier != filter.AssetIdentifier,
-		filter.CorrelationKey != "" && observation.CorrelationKey != filter.CorrelationKey:
+		filter.CorrelationKey != "" && observation.CorrelationKey != filter.CorrelationKey,
+		len(filter.Scanners) > 0 && !contains(filter.Scanners, strings.ToLower(observation.Scanner)),
+		len(filter.AssetTypes) > 0 && !contains(filter.AssetTypes, observation.AssetType),
+		filter.CheckID != "" && observation.CheckID != filter.CheckID,
+		!matchesContextFilter(observation.Context, filter):
 		return false
 	}
 	search := strings.ToLower(strings.TrimSpace(filter.Search))
 	if search == "" {
 		return true
 	}
-	for _, field := range []string{observation.Title, observation.AssetIdentifier, observation.PackageName, observation.PrimaryVulnerabilityID} {
+	for _, field := range []string{observation.Title, observation.AssetIdentifier, observation.PackageName, observation.PrimaryVulnerabilityID, observation.CheckID} {
 		if strings.Contains(strings.ToLower(field), search) {
 			return true
 		}
 	}
 	return false
+}
+
+func matchesContextFilter(detail ports.VulnerabilityContext, filter ports.VulnerabilityObservationFilter) bool {
+	cloud := ports.VulnerabilityCloudContext{}
+	if detail.Cloud != nil {
+		cloud = *detail.Cloud
+	}
+	host, repository := "", ""
+	if detail.Network != nil {
+		host = detail.Network.Host
+	}
+	if detail.Code != nil {
+		repository = detail.Code.Repository
+	}
+	var fixAvailable *bool
+	if detail.Remediation != nil {
+		fixAvailable = detail.Remediation.FixAvailable
+	}
+	switch {
+	case filter.CloudProvider != "" && cloud.Provider != filter.CloudProvider,
+		filter.CloudAccountID != "" && cloud.AccountID != filter.CloudAccountID,
+		filter.CloudRegion != "" && cloud.Region != filter.CloudRegion,
+		filter.NetworkHost != "" && host != filter.NetworkHost,
+		filter.CodeRepository != "" && repository != filter.CodeRepository,
+		filter.ExploitAvailable != nil && (detail.ExploitAvailable == nil || *detail.ExploitAvailable != *filter.ExploitAvailable),
+		filter.FixAvailable != nil && (fixAvailable == nil || *fixAvailable != *filter.FixAvailable):
+		return false
+	}
+	return true
+}
+
+// listCopy mirrors the Postgres list projection: evidence and the raw source
+// record are served only by single-observation reads.
+func listCopy(observation *ports.VulnerabilityObservation) *ports.VulnerabilityObservation {
+	clone := *observation
+	clone.Context.Evidence = nil
+	clone.RawRecord = ""
+	return &clone
 }
 
 func (m *MemoryStore) ListVulnerabilityObservations(_ context.Context, filter ports.VulnerabilityObservationFilter) (*ports.VulnerabilityObservationPage, error) {
@@ -395,8 +437,7 @@ func (m *MemoryStore) ListVulnerabilityObservations(_ context.Context, filter po
 		if !matchesFilter(observation, filter) || (cursor != nil && !cursor.after(observation)) {
 			continue
 		}
-		clone := *observation
-		out = append(out, &clone)
+		out = append(out, listCopy(observation))
 	}
 	less := func(a, b *ports.VulnerabilityObservation) bool {
 		if severityRank(a.Severity) != severityRank(b.Severity) {
@@ -441,7 +482,7 @@ func (m *MemoryStore) GetVulnerabilityObservation(_ context.Context, tenantID st
 func (m *MemoryStore) SummarizeVulnerabilityObservations(_ context.Context, tenantID string) (*ports.VulnerabilitySummary, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	summary := &ports.VulnerabilitySummary{BySeverity: map[string]int{}, ByClass: map[string]int{}, ByStatus: map[string]int{}}
+	summary := &ports.VulnerabilitySummary{BySeverity: map[string]int{}, ByClass: map[string]int{}, ByStatus: map[string]int{}, ByScanner: map[string]int{}}
 	sources := map[string]*ports.VulnerabilitySourceSummary{}
 	distinct := map[string]bool{}
 	sourcesByKey := map[string]map[string]bool{}
@@ -467,6 +508,9 @@ func (m *MemoryStore) SummarizeVulnerabilityObservations(_ context.Context, tena
 		summary.Open++
 		summary.BySeverity[observation.Severity]++
 		summary.ByClass[observation.Class]++
+		if observation.Scanner != "" {
+			summary.ByScanner[strings.ToLower(observation.Scanner)]++
+		}
 		source.Open++
 		source.BySeverity[observation.Severity]++
 		vulnKey := observation.PrimaryVulnerabilityID

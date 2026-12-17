@@ -8727,7 +8727,7 @@ paths:
             type: array
             items:
               type: string
-              enum: [open, resolved, suppressed]
+              enum: [open, in_progress, suppressed, not_affected, fixed]
         - name: class
           in: query
           style: form
@@ -8736,6 +8736,60 @@ paths:
             type: array
             items:
               type: string
+        - name: scanner
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+          description: Only observations from these scanners, matched case-insensitively.
+        - name: asset_type
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: check_id
+          in: query
+          schema:
+            type: string
+          description: Scanner rule, template, or plugin identifier.
+        - name: cloud_provider
+          in: query
+          schema:
+            type: string
+        - name: cloud_account_id
+          in: query
+          schema:
+            type: string
+        - name: cloud_region
+          in: query
+          schema:
+            type: string
+        - name: host
+          in: query
+          schema:
+            type: string
+          description: Network host of the affected service.
+        - name: repository
+          in: query
+          schema:
+            type: string
+          description: Source code repository of the affected code.
+        - name: exploit_available
+          in: query
+          schema:
+            type: boolean
+          description: Only observations whose source reports this exploit availability; unknown matches neither value.
+        - name: fix_available
+          in: query
+          schema:
+            type: boolean
+          description: Only observations whose source reports this fix availability; unknown matches neither value.
         - name: vulnerability_id
           in: query
           schema:
@@ -8819,6 +8873,11 @@ paths:
                       type: integer
                   by_status:
                     type: object
+                    additionalProperties:
+                      type: integer
+                  by_scanner:
+                    type: object
+                    description: Open observations per lower-cased scanner name.
                     additionalProperties:
                       type: integer
                   by_source:
@@ -9514,6 +9573,149 @@ components:
           format: date-time
         resolution:
           type: string
+        check_id:
+          type: string
+          description: Scanner rule, template, or plugin that produced the observation.
+        check_name:
+          type: string
+        source_url:
+          type: string
+          description: Link to the record in the source system.
+        scan_id:
+          type: string
+        impact:
+          type: string
+          description: Why the weakness matters.
+        tags:
+          type: array
+          items:
+            type: string
+        exploit_available:
+          type: boolean
+        vendor_score:
+          type: object
+          required: [name, score]
+          properties:
+            name:
+              type: string
+            score:
+              type: number
+        remediation:
+          type: object
+          properties:
+            guidance:
+              type: string
+            fix_available:
+              type: boolean
+            fix_reference:
+              type: string
+            effort:
+              type: string
+        cloud:
+          type: object
+          properties:
+            provider:
+              type: string
+            account_id:
+              type: string
+            account_name:
+              type: string
+            region:
+              type: string
+            service:
+              type: string
+            resource_type:
+              type: string
+            resource_id:
+              type: string
+        network:
+          type: object
+          properties:
+            host:
+              type: string
+            ip:
+              type: string
+            port:
+              type: integer
+            protocol:
+              type: string
+            service:
+              type: string
+            url:
+              type: string
+            method:
+              type: string
+        code:
+          type: object
+          properties:
+            repository:
+              type: string
+            branch:
+              type: string
+            commit:
+              type: string
+            file:
+              type: string
+            start_line:
+              type: integer
+            end_line:
+              type: integer
+            locations:
+              type: array
+              items:
+                type: object
+                required: [file]
+                properties:
+                  file:
+                    type: string
+                  start_line:
+                    type: integer
+                  end_line:
+                    type: integer
+                  label:
+                    type: string
+        compliance:
+          type: array
+          items:
+            type: object
+            required: [framework]
+            properties:
+              framework:
+                type: string
+              controls:
+                type: array
+                items:
+                  type: string
+        evidence:
+          type: object
+          description: Redacted scanner evidence. Present only when reading one observation.
+          properties:
+            detail:
+              type: string
+            analysis:
+              type: string
+            extracted:
+              type: array
+              items:
+                type: string
+            request:
+              type: string
+            response:
+              type: string
+            reproduction:
+              type: string
+        status_note:
+          type: string
+        suppressed_until:
+          type: string
+          format: date-time
+        source_updated_at:
+          type: string
+          format: date-time
+        source_record:
+          type: object
+          additionalProperties: true
+          description: Bounded, redacted source record. Present only when reading one observation.
     VulnerabilityProfile:
       type: object
       required: [tenant_id, id, source_id, display_name, format, enabled, mapping_version, transports, created_at, updated_at]

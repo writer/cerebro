@@ -66,19 +66,39 @@ func (h *Handler) ListObservations(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, err)
 		return
 	}
+	exploitAvailable, err := optionalTristate("exploit_available", query.Get("exploit_available"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	fixAvailable, err := optionalTristate("fix_available", query.Get("fix_available"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
 	page, err := h.service.ListObservations(r.Context(), ports.VulnerabilityObservationFilter{
-		TenantID:        tenantID,
-		SourceIDs:       query["source_id"],
-		ProfileID:       query.Get("profile_id"),
-		Severities:      query["severity"],
-		Statuses:        query["status"],
-		Classes:         query["class"],
-		VulnerabilityID: query.Get("vulnerability_id"),
-		AssetIdentifier: query.Get("asset"),
-		CorrelationKey:  query.Get("correlation_key"),
-		Search:          query.Get("q"),
-		Limit:           limit,
-		Cursor:          query.Get("cursor"),
+		Scanners:         query["scanner"],
+		AssetTypes:       query["asset_type"],
+		CheckID:          query.Get("check_id"),
+		CloudProvider:    query.Get("cloud_provider"),
+		CloudAccountID:   query.Get("cloud_account_id"),
+		CloudRegion:      query.Get("cloud_region"),
+		NetworkHost:      query.Get("host"),
+		CodeRepository:   query.Get("repository"),
+		ExploitAvailable: exploitAvailable,
+		FixAvailable:     fixAvailable,
+		TenantID:         tenantID,
+		SourceIDs:        query["source_id"],
+		ProfileID:        query.Get("profile_id"),
+		Severities:       query["severity"],
+		Statuses:         query["status"],
+		Classes:          query["class"],
+		VulnerabilityID:  query.Get("vulnerability_id"),
+		AssetIdentifier:  query.Get("asset"),
+		CorrelationKey:   query.Get("correlation_key"),
+		Search:           query.Get("q"),
+		Limit:            limit,
+		Cursor:           query.Get("cursor"),
 	})
 	if err != nil {
 		h.writeError(w, err)
@@ -410,6 +430,22 @@ func optionalInt(raw string) (int, error) {
 		return 0, fmt.Errorf("%w: limit must be a non-negative integer", vulnpipeline.ErrInvalidRequest)
 	}
 	return value, nil
+}
+
+// optionalTristate parses an optional boolean filter; omitted means no filter.
+func optionalTristate(name string, raw string) (*bool, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return nil, nil
+	case "true", "1":
+		value := true
+		return &value, nil
+	case "false", "0":
+		value := false
+		return &value, nil
+	default:
+		return nil, fmt.Errorf("%w: %s must be true or false", vulnpipeline.ErrInvalidRequest, name)
+	}
 }
 
 func optionalBool(raw string) (bool, error) {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/writer/cerebro/internal/ports"
@@ -37,6 +39,47 @@ const (
 	FieldFirstSeenAt      = "first_seen_at"
 	FieldLastSeenAt       = "last_seen_at"
 	FieldObservedAt       = "observed_at"
+
+	FieldCheckID          = "check_id"
+	FieldCheckName        = "check_name"
+	FieldSourceURL        = "source_url"
+	FieldScanID           = "scan_id"
+	FieldImpact           = "impact"
+	FieldTags             = "tags"
+	FieldExploitAvailable = "exploit_available"
+	FieldVendorScoreName  = "vendor_score_name"
+	FieldVendorScore      = "vendor_score"
+	FieldRemediation      = "remediation"
+	FieldFixAvailable     = "fix_available"
+	FieldFixReference     = "fix_reference"
+	FieldFixEffort        = "fix_effort"
+	FieldCloudProvider    = "cloud_provider"
+	FieldCloudAccountID   = "cloud_account_id"
+	FieldCloudAccountName = "cloud_account_name"
+	FieldCloudRegion      = "cloud_region"
+	FieldCloudService     = "cloud_service"
+	FieldResourceType     = "resource_type"
+	FieldResourceID       = "resource_id"
+	FieldNetworkHost      = "network_host"
+	FieldNetworkIP        = "network_ip"
+	FieldNetworkPort      = "network_port"
+	FieldNetworkProtocol  = "network_protocol"
+	FieldNetworkService   = "network_service"
+	FieldURL              = "url"
+	FieldHTTPMethod       = "http_method"
+	FieldCodeRepository   = "code_repository"
+	FieldCodeBranch       = "code_branch"
+	FieldCodeCommit       = "code_commit"
+	FieldCodeFile         = "code_file"
+	FieldCodeStartLine    = "code_start_line"
+	FieldCodeEndLine      = "code_end_line"
+	FieldCompliance       = "compliance"
+	FieldEvidence         = "evidence"
+	FieldAnalysis         = "analysis"
+	FieldReproduction     = "reproduction"
+	FieldStatusNote       = "status_note"
+	FieldSuppressedUntil  = "suppressed_until"
+	FieldSourceUpdatedAt  = "source_updated_at"
 )
 
 const (
@@ -50,7 +93,10 @@ var (
 	// ErrInvalidMapping reports a mapping that cannot be applied.
 	ErrInvalidMapping = errors.New("invalid vulnerability mapping")
 
-	listFields = map[string]bool{FieldVulnerabilityIDs: true, FieldCWEs: true, FieldReferences: true}
+	listFields = map[string]bool{
+		FieldVulnerabilityIDs: true, FieldCWEs: true, FieldReferences: true,
+		FieldTags: true, FieldCompliance: true, FieldEvidence: true,
+	}
 )
 
 // MappingFields returns every target field a mapping may populate.
@@ -61,16 +107,28 @@ func MappingFields() []string {
 		FieldAssetType, FieldAssetIdentifier, FieldAssetName, FieldImageDigest,
 		FieldPackageEcosystem, FieldPackageName, FieldPackageVersion, FieldFixedVersion, FieldPackageURL,
 		FieldLocation, FieldReferences, FieldScanner, FieldFirstSeenAt, FieldLastSeenAt, FieldObservedAt,
+		FieldCheckID, FieldCheckName, FieldSourceURL, FieldScanID, FieldImpact, FieldTags,
+		FieldExploitAvailable, FieldVendorScoreName, FieldVendorScore,
+		FieldRemediation, FieldFixAvailable, FieldFixReference, FieldFixEffort,
+		FieldCloudProvider, FieldCloudAccountID, FieldCloudAccountName, FieldCloudRegion, FieldCloudService,
+		FieldResourceType, FieldResourceID,
+		FieldNetworkHost, FieldNetworkIP, FieldNetworkPort, FieldNetworkProtocol, FieldNetworkService, FieldURL, FieldHTTPMethod,
+		FieldCodeRepository, FieldCodeBranch, FieldCodeCommit, FieldCodeFile, FieldCodeStartLine, FieldCodeEndLine,
+		FieldCompliance, FieldEvidence, FieldAnalysis, FieldReproduction,
+		FieldStatusNote, FieldSuppressedUntil, FieldSourceUpdatedAt,
 	}
 }
 
-func knownField(name string) bool {
+var knownFields = func() map[string]bool {
+	fields := map[string]bool{}
 	for _, field := range MappingFields() {
-		if field == name {
-			return true
-		}
+		fields[field] = true
 	}
-	return false
+	return fields
+}()
+
+func knownField(name string) bool {
+	return knownFields[name]
 }
 
 // FieldRule lists candidate source paths for one target field. Scalar fields
@@ -277,17 +335,21 @@ func (m *Mapping) applyRecord(record any) Draft {
 // Draft is a partially normalized observation plus the source record it came
 // from. Builtin format adapters and generic mappings both produce drafts.
 type Draft struct {
-	Observation    ports.VulnerabilityObservation
-	RawSeverity    string
-	RawStatus      string
-	RawFirstSeen   string
-	RawLastSeen    string
-	RawObservedAt  string
-	SeverityScale  string
-	SeverityValues map[string]string
-	StatusValues   map[string]string
-	Raw            any
-	Problem        string
+	Observation   ports.VulnerabilityObservation
+	RawSeverity   string
+	RawStatus     string
+	RawFirstSeen  string
+	RawLastSeen   string
+	RawObservedAt string
+	// RawSuppressedUntil and RawSourceUpdatedAt are parsed at finalize time
+	// against the ingest clock, like the other raw timestamps.
+	RawSuppressedUntil string
+	RawSourceUpdatedAt string
+	SeverityScale      string
+	SeverityValues     map[string]string
+	StatusValues       map[string]string
+	Raw                any
+	Problem            string
 }
 
 func first(values map[string][]string, name string) string {
@@ -326,12 +388,113 @@ func draftFromValues(values map[string][]string) Draft {
 		Scanner:    first(values, FieldScanner),
 	}
 	obs.CVSSScore = parseScore(first(values, FieldCVSSScore))
+	obs.CheckID = first(values, FieldCheckID)
+	obs.Context = contextFromValues(values)
 	return Draft{
-		Observation:   obs,
-		RawSeverity:   first(values, FieldSeverity),
-		RawStatus:     first(values, FieldStatus),
-		RawFirstSeen:  first(values, FieldFirstSeenAt),
-		RawLastSeen:   first(values, FieldLastSeenAt),
-		RawObservedAt: first(values, FieldObservedAt),
+		Observation:        obs,
+		RawSeverity:        first(values, FieldSeverity),
+		RawStatus:          first(values, FieldStatus),
+		RawFirstSeen:       first(values, FieldFirstSeenAt),
+		RawLastSeen:        first(values, FieldLastSeenAt),
+		RawObservedAt:      first(values, FieldObservedAt),
+		RawSuppressedUntil: first(values, FieldSuppressedUntil),
+		RawSourceUpdatedAt: first(values, FieldSourceUpdatedAt),
 	}
+}
+
+// contextFromValues fills the common detail model from mapped values. Empty
+// blocks are dropped later by normalizeContext.
+func contextFromValues(values map[string][]string) ports.VulnerabilityContext {
+	detail := ports.VulnerabilityContext{
+		CheckName:        first(values, FieldCheckName),
+		SourceURL:        first(values, FieldSourceURL),
+		ScanID:           first(values, FieldScanID),
+		Impact:           first(values, FieldImpact),
+		Tags:             values[FieldTags],
+		ExploitAvailable: parseBool(first(values, FieldExploitAvailable)),
+		StatusNote:       first(values, FieldStatusNote),
+		Remediation: &ports.VulnerabilityRemediation{
+			Guidance:     first(values, FieldRemediation),
+			FixAvailable: parseBool(first(values, FieldFixAvailable)),
+			FixReference: first(values, FieldFixReference),
+			Effort:       first(values, FieldFixEffort),
+		},
+		Cloud: &ports.VulnerabilityCloudContext{
+			Provider:     first(values, FieldCloudProvider),
+			AccountID:    first(values, FieldCloudAccountID),
+			AccountName:  first(values, FieldCloudAccountName),
+			Region:       first(values, FieldCloudRegion),
+			Service:      first(values, FieldCloudService),
+			ResourceType: first(values, FieldResourceType),
+			ResourceID:   first(values, FieldResourceID),
+		},
+		Network: &ports.VulnerabilityNetworkContext{
+			Host:     first(values, FieldNetworkHost),
+			IP:       first(values, FieldNetworkIP),
+			Port:     parseInt(first(values, FieldNetworkPort)),
+			Protocol: first(values, FieldNetworkProtocol),
+			Service:  first(values, FieldNetworkService),
+			URL:      first(values, FieldURL),
+			Method:   first(values, FieldHTTPMethod),
+		},
+		Code: &ports.VulnerabilityCodeContext{
+			Repository: first(values, FieldCodeRepository),
+			Branch:     first(values, FieldCodeBranch),
+			Commit:     first(values, FieldCodeCommit),
+			File:       first(values, FieldCodeFile),
+			StartLine:  parseInt(first(values, FieldCodeStartLine)),
+			EndLine:    parseInt(first(values, FieldCodeEndLine)),
+		},
+		Compliance: parseCompliance(values[FieldCompliance]),
+		Evidence: &ports.VulnerabilityEvidence{
+			Detail:       strings.Join(values[FieldEvidence], "\n"),
+			Analysis:     first(values, FieldAnalysis),
+			Reproduction: first(values, FieldReproduction),
+		},
+	}
+	if score := parseScore(first(values, FieldVendorScore)); score != nil {
+		detail.VendorScore = &ports.VulnerabilityVendorScore{Name: firstNonEmpty(first(values, FieldVendorScoreName), "vendor"), Score: *score}
+	}
+	return detail
+}
+
+// parseBool accepts the boolean spellings scanners use; anything else is
+// unknown, which is not the same as false.
+func parseBool(raw string) *bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "true", "yes", "y", "1", "available", "exists":
+		return boolPtr(true)
+	case "false", "no", "n", "0", "none", "unavailable":
+		return boolPtr(false)
+	}
+	return nil
+}
+
+func parseInt(raw string) int {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	if value, err := strconv.Atoi(raw); err == nil {
+		return value
+	}
+	if value, err := strconv.ParseFloat(raw, 64); err == nil && value == math.Trunc(value) && math.Abs(value) < 1e9 {
+		return int(value)
+	}
+	return 0
+}
+
+// parseCompliance reads "Framework: control" entries; an entry without a
+// control names only the framework.
+func parseCompliance(values []string) []ports.VulnerabilityCompliance {
+	out := []ports.VulnerabilityCompliance{}
+	for _, value := range values {
+		framework, control, found := strings.Cut(value, ": ")
+		entry := ports.VulnerabilityCompliance{Framework: strings.TrimSpace(framework)}
+		if found && strings.TrimSpace(control) != "" {
+			entry.Controls = []string{strings.TrimSpace(control)}
+		}
+		out = append(out, entry)
+	}
+	return out
 }
