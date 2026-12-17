@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -313,6 +314,9 @@ func normalizeStrix(document any) ([]Draft, error) {
 		if obs.Observation.CVSSVector == "" {
 			obs.Observation.CVSSVector = text(record, "cvss_vector")
 		}
+		if obs.Observation.CVSSVector == "" {
+			obs.Observation.CVSSVector = cvssVectorFromBreakdown(record["cvss_breakdown"])
+		}
 		switch findingType {
 		case "dependency":
 			obs.Observation.Class = ClassPackage
@@ -350,11 +354,149 @@ func normalizeStrix(document any) ([]Draft, error) {
 			}
 		}
 		obs.Observation.Attributes = attributes
+		obs.Observation.Context = strixContext(record, obs.Observation.FixedVersion)
+		obs.RawSuppressedUntil = text(record, "snoozed_until")
+		obs.RawSourceUpdatedAt = text(record, "updated_at")
 		drafts = append(drafts, obs)
 	}
 	return drafts, nil
 }
 
+// strixContext maps the Strix detail fields, which only the single-finding
+// endpoint returns, onto the common detail model.
+func strixContext(record map[string]any, fixedVersion string) ports.VulnerabilityContext {
+	detail := ports.VulnerabilityContext{
+		ScanID:     text(record, "scan_id"),
+		Impact:     text(record, "impact"),
+		StatusNote: text(record, "status_note"),
+	}
+	remediation := ports.VulnerabilityRemediation{
+		Guidance:     text(record, "remediation_steps"),
+		FixReference: text(record, "fix_pr_url"),
+		Effort:       text(record, "fix_effort"),
+	}
+	if remediation.FixReference != "" || fixedVersion != "" {
+		remediation.FixAvailable = boolPtr(true)
+	}
+	if remediation != (ports.VulnerabilityRemediation{}) {
+		detail.Remediation = &remediation
+	}
+	evidence := ports.VulnerabilityEvidence{
+		Detail:       text(record, "evidence"),
+		Analysis:     text(record, "technical_analysis"),
+		Reproduction: strixReproduction(text(record, "poc_description"), text(record, "poc_script_code")),
+	}
+	if evidence.Detail != "" || evidence.Analysis != "" || evidence.Reproduction != "" {
+		detail.Evidence = &evidence
+	}
+	detail.Network = strixNetwork(text(record, "endpoint"), text(record, "method"), text(record, "target"))
+	detail.Code = strixCode(record)
+	return detail
+}
+
+func strixReproduction(description string, script string) string {
+	switch {
+	case script == "":
+		return description
+	case description == "":
+		return "Proof-of-concept script:\n" + script
+	default:
+		return description + "\n\nProof-of-concept script:\n" + script
+	}
+}
+
+// strixNetwork locates a live finding. Strix reports endpoint as a path on
+// the target, so the URL is the target origin joined with that path.
+func strixNetwork(endpoint string, method string, target string) *ports.VulnerabilityNetworkContext {
+	network := ports.VulnerabilityNetworkContext{Method: method}
+	switch {
+	case absoluteHTTPURL(endpoint) != nil:
+		network.URL = endpoint
+	case strings.HasPrefix(endpoint, "/") && !strings.HasPrefix(endpoint, "//"):
+		if origin := absoluteHTTPURL(target); origin != nil {
+			network.URL = origin.Scheme + "://" + origin.Host + endpoint
+		}
+	}
+	if parsed := absoluteHTTPURL(network.URL); parsed != nil {
+		network.Host = parsed.Hostname()
+	}
+	if network == (ports.VulnerabilityNetworkContext{}) {
+		return nil
+	}
+	return &network
+}
+
+func absoluteHTTPURL(raw string) *url.URL {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || (!strings.EqualFold(parsed.Scheme, "https") && !strings.EqualFold(parsed.Scheme, "http")) {
+		return nil
+	}
+	return parsed
+}
+
+func strixCode(record map[string]any) *ports.VulnerabilityCodeContext {
+	code := ports.VulnerabilityCodeContext{}
+	if meta, ok := record["location_meta"].(map[string]any); ok {
+		code.Repository = text(meta, "repo_url")
+		code.Branch = text(meta, "branch")
+	}
+	for _, value := range list(record, "code_locations") {
+		location, _ := value.(map[string]any)
+		file := text(location, "file")
+		if file == "" {
+			continue
+		}
+		start, _ := wholeNumber(location["start_line"])
+		end, _ := wholeNumber(location["end_line"])
+		code.Locations = append(code.Locations, ports.VulnerabilityCodeLocation{
+			File: file, StartLine: int(start), EndLine: int(end), Label: text(location, "label"),
+		})
+	}
+	if code.Repository == "" && code.Branch == "" && len(code.Locations) == 0 {
+		return nil
+	}
+	return &code
+}
+
+// cvss3Metrics are the CVSS v3 base metrics in vector order, with the value
+// letters each one allows.
+var cvss3Metrics = []struct{ key, abbreviation, values string }{
+	{"attack_vector", "AV", "NALP"},
+	{"attack_complexity", "AC", "LH"},
+	{"privileges_required", "PR", "NLH"},
+	{"user_interaction", "UI", "NR"},
+	{"scope", "S", "UC"},
+	{"confidentiality", "C", "NLH"},
+	{"integrity", "I", "NLH"},
+	{"availability", "A", "NLH"},
+}
+
+var cvssMetricWords = map[string]string{
+	"network": "N", "adjacent": "A", "adjacent_network": "A", "local": "L", "physical": "P",
+	"none": "N", "low": "L", "high": "H", "required": "R", "unchanged": "U", "changed": "C",
+}
+
+// cvssVectorFromBreakdown builds a CVSS 3.1 base vector from a metric
+// breakdown, or returns "" unless every base metric has a valid value.
+func cvssVectorFromBreakdown(value any) string {
+	breakdown, _ := value.(map[string]any)
+	if breakdown == nil {
+		return ""
+	}
+	parts := []string{"CVSS:3.1"}
+	for _, metric := range cvss3Metrics {
+		raw := strings.ToLower(text(breakdown, metric.key))
+		letter := strings.ToUpper(raw)
+		if word, ok := cvssMetricWords[raw]; ok && len(raw) > 1 {
+			letter = word
+		}
+		if len(letter) != 1 || !strings.Contains(metric.values, letter) {
+			return ""
+		}
+		parts = append(parts, metric.abbreviation+":"+letter)
+	}
+	return strings.Join(parts, "/")
+}
 func normalizeSARIF(document any) ([]Draft, error) {
 	root, _ := document.(map[string]any)
 	drafts := []Draft{}

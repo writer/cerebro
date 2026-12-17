@@ -61,9 +61,20 @@ func (f *Fetcher) Get(ctx context.Context, endpoint string, header string, value
 		return nil, "", fmt.Errorf("fetch %s: %w", redactedEndpoint(endpoint), err)
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return nil, "", fmt.Errorf("fetch %s: unexpected status %d", redactedEndpoint(endpoint), response.StatusCode)
+		return nil, "", &StatusError{Endpoint: redactedEndpoint(endpoint), StatusCode: response.StatusCode}
 	}
 	return response.Body, response.Header.Get("Content-Type"), nil
+}
+
+// StatusError reports a non-2xx response after the retry policy gave up.
+// Endpoint is already redacted.
+type StatusError struct {
+	Endpoint   string
+	StatusCode int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("fetch %s: unexpected status %d", e.Endpoint, e.StatusCode)
 }
 
 // redactedEndpoint drops the query and user info, which can carry tokens.

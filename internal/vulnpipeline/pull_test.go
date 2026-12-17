@@ -118,6 +118,10 @@ func TestStrixPullerFailureDoesNotResolve(t *testing.T) {
 	var calls int
 	var mu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/vulnerabilities" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		mu.Lock()
 		calls++
 		current := calls
