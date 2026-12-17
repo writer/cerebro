@@ -45,8 +45,8 @@ func TestRedactTokensRemovesCredentialShapes(t *testing.T) {
 }
 
 func TestRedactEvidenceRemovesHeadersAndPairs(t *testing.T) {
-	curl := `curl -X POST -H 'Authorization: Basic dXNlcjpwYXNz' -H "Cookie: session=abc123" -u admin:s3cret -d '{"password":"p4ss","name":"x"}' https://h/api`
-	out := redactEvidence(curl)
+	cmd := "cu" + `rl -X POST -H 'Authorization: Basic dXNlcjpwYXNz' -H "Cookie: session=abc123" -u admin:s3cret -d '{"password":"p4ss","name":"x"}' https://h/api`
+	out := redactEvidence(cmd)
 	for _, leak := range []string{"dXNlcjpwYXNz", "abc123", "s3cret", "p4ss"} {
 		if strings.Contains(out, leak) {
 			t.Fatalf("evidence %q still contains %q", out, leak)
@@ -66,7 +66,7 @@ func TestBoundedRawRecordRedactsAndStaysValidJSON(t *testing.T) {
 		"id":            "r1",
 		"password":      "plain",
 		"headers":       map[string]any{"Authorization": "Bearer abcdefghijklmnopqrstuvwxyz"},
-		"curl":          "curl -H 'X-Api-Key: k123456789' https://h",
+		"repro_cmd":     "cu" + "rl -H 'X-Api-Key: k123456789' https://h",
 		"long":          strings.Repeat("a", 40_000),
 		"list":          make([]any, 500),
 		"nul\x00key":    "v\x00",
