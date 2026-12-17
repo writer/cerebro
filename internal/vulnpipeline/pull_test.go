@@ -22,6 +22,10 @@ import (
 
 var loopbackHTTP = HTTPOptions{AllowLoopback: true}
 
+// testAutoRevision is the normalization revision of a profile that detects
+// its format, which is what profiles created without a format use.
+var testAutoRevision = normalizationRevision(FormatAuto, "")
+
 // syncNow queues a manual sync and runs the scheduler poll that picks it up.
 func syncNow(t *testing.T, service *Service, profileID string) *PullRunResult {
 	t.Helper()
@@ -487,7 +491,7 @@ func TestS3PullerIncrementalAdvancesCursor(t *testing.T) {
 		t.Fatalf("first sync = %+v", result)
 	}
 	profile, _ := store.GetVulnerabilityProfile(ctx, "tenant-a", "s3-drop")
-	if key := decodeS3Cursor(config, profile.PullCursor); key != "exports/002.json" {
+	if key := decodeS3Cursor(config, testAutoRevision, profile.PullCursor); key != "exports/002.json" {
 		t.Fatalf("cursor = %q (%q)", key, profile.PullCursor)
 	}
 	bucket.add("exports/003.json", `{"items":[{"id":"x3","scan_id":"s","title":"C","severity":"medium","finding_type":"code"}]}`)
@@ -513,7 +517,7 @@ func TestS3PullerStopsAtFailedIngest(t *testing.T) {
 		t.Fatalf("sync = %+v", result)
 	}
 	profile, _ := store.GetVulnerabilityProfile(context.Background(), "tenant-a", "s3-bad")
-	if key := decodeS3Cursor(config, profile.PullCursor); key != "x/001.json" {
+	if key := decodeS3Cursor(config, testAutoRevision, profile.PullCursor); key != "x/001.json" {
 		t.Fatalf("cursor must stay before the object whose ingest failed, got %q", key)
 	}
 	if len(store.ObservationsFor("s3-bad")) != 1 {
@@ -541,7 +545,7 @@ func TestS3PullerSkipsPermanentlyUnreadableObjects(t *testing.T) {
 		t.Fatalf("sync = %+v", result)
 	}
 	profile, _ := store.GetVulnerabilityProfile(context.Background(), "tenant-a", "s3-skip")
-	if key := decodeS3Cursor(config, profile.PullCursor); key != "x/005.json" {
+	if key := decodeS3Cursor(config, testAutoRevision, profile.PullCursor); key != "x/005.json" {
 		t.Fatalf("cursor = %q, want past the unreadable objects", key)
 	}
 	if !strings.Contains(profile.LastError, "skipped 3") {
@@ -567,24 +571,27 @@ func TestS3CursorIsScopedToBucketPrefixAndMode(t *testing.T) {
 		t.Fatalf("sync of the new prefix = %+v", result)
 	}
 	profile, _ := store.GetVulnerabilityProfile(ctx, "tenant-a", "scoped")
-	if key := decodeS3Cursor(map[string]string{"bucket": "vuln-exports", "prefix": "a/"}, profile.PullCursor); key != "a/1.json" {
+	if key := decodeS3Cursor(map[string]string{"bucket": "vuln-exports", "prefix": "a/"}, testAutoRevision, profile.PullCursor); key != "a/1.json" {
 		t.Fatalf("cursor after the prefix change = %q", profile.PullCursor)
 	}
 
-	stored := encodeS3Cursor(map[string]string{"bucket": "vuln-exports", "prefix": "b/"}, "b/9.json")
+	stored := encodeS3Cursor(map[string]string{"bucket": "vuln-exports", "prefix": "b/"}, "", "b/9.json")
 	for _, config := range []map[string]string{
 		{"bucket": "other-bucket", "prefix": "b/"},
 		{"bucket": "vuln-exports", "prefix": "a/"},
 		{"bucket": "vuln-exports", "prefix": "b/", "mode": s3ModeLatestSnapshot},
 	} {
-		if key := decodeS3Cursor(config, stored); key != "" {
+		if key := decodeS3Cursor(config, "", stored); key != "" {
 			t.Errorf("cursor applied to %v: %q", config, key)
 		}
 	}
-	if key := decodeS3Cursor(map[string]string{"bucket": "vuln-exports", "prefix": "b/", "mode": s3ModeIncremental}, stored); key != "b/9.json" {
+	if key := decodeS3Cursor(map[string]string{"bucket": "vuln-exports", "prefix": "b/", "mode": s3ModeIncremental}, "", stored); key != "b/9.json" {
 		t.Errorf("matching cursor = %q", key)
 	}
-	if key := decodeS3Cursor(map[string]string{"bucket": "vuln-exports"}, "b/9.json"); key != "" {
+	if key := decodeS3Cursor(map[string]string{"bucket": "vuln-exports", "prefix": "b/"}, "vulnview:9", stored); key != "" {
+		t.Errorf("cursor applied under another normalization revision: %q", key)
+	}
+	if key := decodeS3Cursor(map[string]string{"bucket": "vuln-exports"}, "", "b/9.json"); key != "" {
 		t.Errorf("unscoped cursor applied: %q", key)
 	}
 }

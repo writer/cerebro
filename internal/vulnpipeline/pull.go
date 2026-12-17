@@ -64,6 +64,10 @@ type PullRequest struct {
 	ProfileID string
 	Config    map[string]string
 	Cursor    string
+	// Revision identifies the normalization emitted pages go through. A
+	// puller that skips units it already delivered delivers them again when
+	// the revision differs from the one its cursor was written under.
+	Revision string
 }
 
 // PullPage is one fetched payload.
@@ -350,7 +354,7 @@ func (s *Service) runPull(ctx context.Context, profile *ports.VulnerabilityProfi
 		}
 		return err
 	}
-	outcome, err := puller.Pull(runCtx, PullRequest{TenantID: profile.TenantID, ProfileID: profile.ID, Config: config, Cursor: profile.PullCursor}, emit)
+	outcome, err := puller.Pull(runCtx, PullRequest{TenantID: profile.TenantID, ProfileID: profile.ID, Config: config, Cursor: profile.PullCursor, Revision: normalizationRevision(profile.Format, config["format"])}, emit)
 	stopped := errors.Is(err, errPullStopped)
 	if err != nil && !stopped {
 		return fail(err, outcome.Cursor)

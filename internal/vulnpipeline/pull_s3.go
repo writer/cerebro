@@ -237,12 +237,15 @@ func NewS3Client(ctx context.Context, settings S3Settings) (S3API, error) {
 }
 
 // s3Cursor records the last ingested key with the location it belongs to, so
-// a cursor is never applied to a different bucket, prefix, or mode.
+// a cursor is never applied to a different bucket, prefix, or mode. Revision
+// is the normalization revision the keys were delivered under; a cursor from
+// another revision starts the listing over once.
 type s3Cursor struct {
-	Bucket string `json:"bucket"`
-	Prefix string `json:"prefix"`
-	Mode   string `json:"mode"`
-	Key    string `json:"key"`
+	Bucket   string `json:"bucket"`
+	Prefix   string `json:"prefix"`
+	Mode     string `json:"mode"`
+	Key      string `json:"key"`
+	Revision string `json:"revision,omitempty"`
 }
 
 func s3Mode(config map[string]string) string {
@@ -254,20 +257,20 @@ func s3Mode(config map[string]string) string {
 	}
 }
 
-func encodeS3Cursor(config map[string]string, key string) string {
+func encodeS3Cursor(config map[string]string, revision string, key string) string {
 	if key == "" {
 		return ""
 	}
-	encoded, _ := json.Marshal(s3Cursor{Bucket: config["bucket"], Prefix: config["prefix"], Mode: s3Mode(config), Key: key})
+	encoded, _ := json.Marshal(s3Cursor{Bucket: config["bucket"], Prefix: config["prefix"], Mode: s3Mode(config), Key: key, Revision: revision})
 	return string(encoded)
 }
 
-func decodeS3Cursor(config map[string]string, raw string) string {
+func decodeS3Cursor(config map[string]string, revision string, raw string) string {
 	var cursor s3Cursor
 	if err := json.Unmarshal([]byte(raw), &cursor); err != nil {
 		return ""
 	}
-	if cursor.Bucket != config["bucket"] || cursor.Prefix != config["prefix"] || cursor.Mode != s3Mode(config) {
+	if cursor.Bucket != config["bucket"] || cursor.Prefix != config["prefix"] || cursor.Mode != s3Mode(config) || cursor.Revision != revision {
 		return ""
 	}
 	return cursor.Key
@@ -275,28 +278,31 @@ func decodeS3Cursor(config map[string]string, raw string) string {
 
 // s3ManifestCursor records the manifest signature of the last complete
 // delivery, scoped to the location it came from. A run that stops part way
-// keeps the previous signature so the next run re-delivers the manifest.
+// keeps the previous signature so the next run re-delivers the manifest. A
+// cursor written under another normalization revision does not match, so an
+// unchanged manifest is delivered once more after a revision bump.
 type s3ManifestCursor struct {
 	Bucket    string `json:"bucket"`
 	Prefix    string `json:"prefix"`
 	Mode      string `json:"mode"`
 	Signature string `json:"signature"`
+	Revision  string `json:"revision,omitempty"`
 }
 
-func encodeManifestCursor(config map[string]string, signature string) string {
+func encodeManifestCursor(config map[string]string, revision string, signature string) string {
 	if signature == "" {
 		return ""
 	}
-	encoded, _ := json.Marshal(s3ManifestCursor{Bucket: config["bucket"], Prefix: config["prefix"], Mode: s3ModeManifest, Signature: signature})
+	encoded, _ := json.Marshal(s3ManifestCursor{Bucket: config["bucket"], Prefix: config["prefix"], Mode: s3ModeManifest, Signature: signature, Revision: revision})
 	return string(encoded)
 }
 
-func decodeManifestCursor(config map[string]string, raw string) string {
+func decodeManifestCursor(config map[string]string, revision string, raw string) string {
 	var cursor s3ManifestCursor
 	if err := json.Unmarshal([]byte(raw), &cursor); err != nil {
 		return ""
 	}
-	if cursor.Bucket != config["bucket"] || cursor.Prefix != config["prefix"] || cursor.Mode != s3ModeManifest {
+	if cursor.Bucket != config["bucket"] || cursor.Prefix != config["prefix"] || cursor.Mode != s3ModeManifest || cursor.Revision != revision {
 		return ""
 	}
 	return cursor.Signature
@@ -318,7 +324,7 @@ func (p S3Puller) Pull(ctx context.Context, request PullRequest, emit func(PullP
 	if err != nil {
 		return PullOutcome{}, err
 	}
-	reader := s3Reader{client: client, bucket: config["bucket"], prefix: config["prefix"], owner: access.bucketOwner, format: config["format"]}
+	reader := s3Reader{client: client, bucket: config["bucket"], prefix: config["prefix"], owner: access.bucketOwner, format: config["format"], revision: request.Revision}
 	switch s3Mode(config) {
 	case s3ModeManifest:
 		return reader.pullManifest(ctx, config, request.Cursor, emit)
@@ -326,7 +332,7 @@ func (p S3Puller) Pull(ctx context.Context, request PullRequest, emit func(PullP
 		return reader.pullLatest(ctx, config, emit)
 	}
 	maxObjects, _ := configPositiveInt(config, "max_objects", defaultS3MaxObjects)
-	cursor := decodeS3Cursor(config, request.Cursor)
+	cursor := decodeS3Cursor(config, reader.revision, request.Cursor)
 	outcome := PullOutcome{}
 	processed := 0
 	for processed < maxObjects {
@@ -336,7 +342,7 @@ func (p S3Puller) Pull(ctx context.Context, request PullRequest, emit func(PullP
 		}
 		listing, err := client.ListObjectsV2(ctx, input)
 		if err != nil {
-			outcome.Cursor = encodeS3Cursor(config, cursor)
+			outcome.Cursor = encodeS3Cursor(config, reader.revision, cursor)
 			return outcome, fmt.Errorf("list s3 objects: %w", err)
 		}
 		for _, object := range listing.Contents {
@@ -349,7 +355,7 @@ func (p S3Puller) Pull(ctx context.Context, request PullRequest, emit func(PullP
 					var permanent *permanentObjectError
 					if !errors.As(err, &permanent) {
 						// The cursor stays before this object so it is retried.
-						outcome.Cursor = encodeS3Cursor(config, cursor)
+						outcome.Cursor = encodeS3Cursor(config, reader.revision, cursor)
 						return outcome, err
 					}
 					outcome.Skipped = append(outcome.Skipped, fmt.Sprintf("s3 object %q skipped: %v", key, permanent.err))
@@ -362,7 +368,7 @@ func (p S3Puller) Pull(ctx context.Context, request PullRequest, emit func(PullP
 			break
 		}
 	}
-	outcome.Cursor = encodeS3Cursor(config, cursor)
+	outcome.Cursor = encodeS3Cursor(config, reader.revision, cursor)
 	return outcome, nil
 }
 
@@ -411,6 +417,9 @@ type s3Reader struct {
 	prefix string
 	owner  *string
 	format string
+	// revision salts idempotency keys so a delivery under a new
+	// normalization revision is processed again instead of replayed.
+	revision string
 }
 
 func (r s3Reader) pullLatest(ctx context.Context, config map[string]string, emit func(PullPage) error) (PullOutcome, error) {
@@ -451,7 +460,7 @@ func (r s3Reader) pullLatest(ctx context.Context, config map[string]string, emit
 	if err := r.emitObject(ctx, latestKey, latestETag, emit); err != nil {
 		return PullOutcome{}, err
 	}
-	return PullOutcome{Cursor: encodeS3Cursor(config, latestKey), Snapshot: true}, nil
+	return PullOutcome{Cursor: encodeS3Cursor(config, r.revision, latestKey), Snapshot: true}, nil
 }
 
 func (r s3Reader) fetchObject(ctx context.Context, key string) (*s3.GetObjectOutput, error) {
@@ -530,7 +539,7 @@ func (r s3Reader) emitObject(ctx context.Context, key string, etag string, emit 
 		return err
 	}
 	defer func() { _ = object.Body.Close() }()
-	return r.emitBody(key, etag, "", object, emit)
+	return r.emitBody(key, etag, r.revision, object, emit)
 }
 
 // s3ManifestDoc is the manifest object manifest mode follows. signature is
@@ -581,8 +590,12 @@ func (r s3Reader) pullManifest(ctx context.Context, config map[string]string, ra
 	if signature == "" {
 		signature = "sha256:" + payloadDigest(payload)
 	}
-	if signature == decodeManifestCursor(config, rawCursor) {
+	if signature == decodeManifestCursor(config, r.revision, rawCursor) {
 		return outcome, nil
+	}
+	salt := signature
+	if r.revision != "" {
+		salt += "|" + r.revision
 	}
 	complete := true
 	for _, shard := range manifest.Shards {
@@ -603,7 +616,7 @@ func (r s3Reader) pullManifest(ctx context.Context, config map[string]string, ra
 			outcome.Skipped = append(outcome.Skipped, fmt.Sprintf("s3 object %q skipped: %v", key, permanent.err))
 			continue
 		}
-		emitErr := r.emitBody(key, "", signature, shardObject, emit)
+		emitErr := r.emitBody(key, "", salt, shardObject, emit)
 		_ = shardObject.Body.Close()
 		if emitErr != nil {
 			var permanent *permanentObjectError
@@ -614,7 +627,7 @@ func (r s3Reader) pullManifest(ctx context.Context, config map[string]string, ra
 			outcome.Skipped = append(outcome.Skipped, fmt.Sprintf("s3 object %q skipped: %v", key, permanent.err))
 		}
 	}
-	outcome.Cursor = encodeManifestCursor(config, signature)
+	outcome.Cursor = encodeManifestCursor(config, r.revision, signature)
 	outcome.Snapshot = complete
 	return outcome, nil
 }
