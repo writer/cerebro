@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"sort"
@@ -155,24 +156,16 @@ func vulnviewJoin(templates []any, entry any) (map[string]any, string) {
 		return own, "vulnview record references a missing template"
 	}
 	template, ok := templates[index].(map[string]any)
-	if !ok {
+	if !ok || template == nil {
 		return own, "vulnview record references a missing template"
 	}
-	merged := make(map[string]any, len(template)+len(own))
-	for key, value := range template {
-		merged[key] = value
-	}
+	merged := maps.Clone(template)
 	for key, value := range own {
 		shared, sharedOK := merged[key].(map[string]any)
 		ownBlock, ownOK := value.(map[string]any)
 		if key == "prowler" && sharedOK && ownOK {
-			block := make(map[string]any, len(shared)+len(ownBlock))
-			for k, v := range shared {
-				block[k] = v
-			}
-			for k, v := range ownBlock {
-				block[k] = v
-			}
+			block := maps.Clone(shared)
+			maps.Copy(block, ownBlock)
 			merged[key] = block
 			continue
 		}

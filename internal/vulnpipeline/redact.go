@@ -297,7 +297,7 @@ func pruneRawValue(value any, depth int, textLimit int, itemLimit int, r *redact
 		return out
 	case []any:
 		limit := min(len(typed), itemLimit)
-		out := make([]any, 0, limit+1)
+		out := make([]any, 0, limit)
 		for _, item := range typed[:limit] {
 			out = append(out, pruneRawValue(item, depth+1, textLimit, itemLimit, r))
 		}

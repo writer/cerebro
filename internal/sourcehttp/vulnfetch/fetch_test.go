@@ -24,6 +24,23 @@ func TestGetReportsStatusError(t *testing.T) {
 	}
 }
 
+func TestStatusErrorPredicates(t *testing.T) {
+	for _, tc := range []struct {
+		code                     int
+		notFound, gone, conflict bool
+	}{
+		{http.StatusNotFound, true, false, false},
+		{http.StatusGone, false, true, false},
+		{http.StatusConflict, false, false, true},
+		{http.StatusInternalServerError, false, false, false},
+	} {
+		e := &StatusError{StatusCode: tc.code}
+		if e.NotFound() != tc.notFound || e.Gone() != tc.gone || e.Conflict() != tc.conflict {
+			t.Errorf("status %d: NotFound=%v Gone=%v Conflict=%v", tc.code, e.NotFound(), e.Gone(), e.Conflict())
+		}
+	}
+}
+
 func TestGetErrorRedactsQueryCredentials(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

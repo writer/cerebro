@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 
@@ -145,7 +144,7 @@ func strixDetailID(value any) (string, bool) {
 func fetchStrixDetail(ctx context.Context, client *vulnfetch.Fetcher, endpoint string, id string, token string) (map[string]any, strixDetailOutcome, error) {
 	body, _, err := client.Get(ctx, endpoint, "Authorization", "Bearer "+token)
 	var statusErr *vulnfetch.StatusError
-	if errors.As(err, &statusErr) && (statusErr.StatusCode == http.StatusNotFound || statusErr.StatusCode == http.StatusGone) {
+	if errors.As(err, &statusErr) && (statusErr.NotFound() || statusErr.Gone()) {
 		// The finding was deleted after the list page was read.
 		return nil, strixDetailMissing, nil
 	}

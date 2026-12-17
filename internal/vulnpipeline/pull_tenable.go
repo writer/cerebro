@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"sort"
 	"strconv"
@@ -283,7 +282,7 @@ func (c tenableClient) create(ctx context.Context, settings tenableSettings, now
 	response, _, err := c.fetcher.PostJSON(ctx, c.baseURL+"/vulns/export", body, tenableAuthHeader, c.auth)
 	if err != nil {
 		var statusErr *vulnfetch.StatusError
-		if errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusConflict {
+		if errors.As(err, &statusErr) && statusErr.Conflict() {
 			return "", fmt.Errorf("tenable rejected the export because a matching export is already running; the next run retries: %w", err)
 		}
 		return "", err
@@ -358,7 +357,7 @@ func (p TenablePuller) Pull(ctx context.Context, request PullRequest, emit func(
 		}
 		status, err := p.waitForExport(ctx, client, cursor.ExportID)
 		var statusErr *vulnfetch.StatusError
-		if !fresh && errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusNotFound {
+		if !fresh && errors.As(err, &statusErr) && statusErr.NotFound() {
 			// The resumed export expired; start over within this run.
 			cursor = nil
 			continue

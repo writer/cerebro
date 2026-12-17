@@ -41,6 +41,15 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("fetch %s: unexpected status %d", e.Endpoint, e.StatusCode)
 }
 
+// NotFound reports a 404 response.
+func (e *StatusError) NotFound() bool { return e.StatusCode == http.StatusNotFound }
+
+// Gone reports a 410 response.
+func (e *StatusError) Gone() bool { return e.StatusCode == http.StatusGone }
+
+// Conflict reports a 409 response.
+func (e *StatusError) Conflict() bool { return e.StatusCode == http.StatusConflict }
+
 // New builds a fetcher.
 func New(options Options) *Fetcher {
 	return &Fetcher{
