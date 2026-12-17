@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 
 import { AppliedFilterChips, Badge, DataStateBanner, EmptyBlock, MetricCard, PageHeader, Panel } from "@/components/grc/Primitives";
 import { useCurrentUser } from "@/components/providers";
+import VulnerabilityDetailDrawer from "@/components/vulnerabilities/VulnerabilityDetailDrawer";
 import { countLabel } from "@/lib/format";
 import { displayDate, humanize } from "@/lib/grc";
 import { grcPath, useDebouncedValue, useGRCMutation, useGRCQuery } from "@/lib/grc-client";
@@ -12,15 +13,21 @@ import { userHasAuthorizationPermission } from "@/lib/rbac";
 import type { RuntimeState } from "@/lib/runtime-state";
 import {
   observationAssetLabel,
+  observationContextLine,
   observationPackageLabel,
+  parseListParam,
+  parseTriState,
   percentLabel,
   profileNeedsAttention,
+  scannerOptions,
+  serializeListParam,
   severityCount,
   sortedDraftFields,
   VULNERABILITY_SEVERITIES,
   VULNERABILITY_STATUSES,
   vulnerabilityObservationsPath,
   vulnerabilityProfilePath,
+  type VulnerabilityObservation,
   type VulnerabilityObservationPage,
   type VulnerabilityProfile,
   type VulnerabilitySummary,
@@ -28,6 +35,12 @@ import {
 
 const selectClass = "mt-1 w-full rounded-md border border-[color:var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-indigo-400/30";
 const labelClass = "text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]";
+const triStateLabel = (value: string) => (value === "true" ? "Yes" : value === "false" ? "No" : "");
+const interactiveSelector = "a, button, input, select, textarea, summary, [role='button']";
+const toggleClass = (active: boolean) =>
+  `inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${active
+    ? "border-indigo-400 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200"
+    : "border-[color:var(--border)] text-[var(--text-secondary)] hover:border-[color:var(--border-strong)] hover:text-[var(--text-primary)]"}`;
 const buttonClass = "inline-flex items-center rounded-md border border-[color:var(--border)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition hover:border-[color:var(--border-strong)] disabled:opacity-50";
 
 function SourceTag({ sourceID, onSelect }: { sourceID: string; onSelect?: (sourceID: string) => void }) {
@@ -109,14 +122,77 @@ function ProfileCard({
   );
 }
 
+function ObservationRow({
+  observation,
+  onOpen,
+  onSelectSource,
+  selected,
+}: {
+  observation: VulnerabilityObservation;
+  onOpen: (observationID: string) => void;
+  onSelectSource: (sourceID: string) => void;
+  selected: boolean;
+}) {
+  const context = observationContextLine(observation);
+  const onClick = (event: MouseEvent<HTMLTableRowElement>) => {
+    if (event.target instanceof Element && event.target.closest(interactiveSelector)) return;
+    onOpen(observation.id);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onOpen(observation.id);
+    }
+  };
+  return (
+    <tr
+      className={`cursor-pointer border-t border-[color:var(--border)] align-top transition hover:bg-[var(--surface-muted)] focus-visible:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400/60 ${selected ? "bg-[var(--surface-muted)]" : ""}`}
+      data-vulnerability-observation={observation.id}
+      tabIndex={0}
+      aria-label={`Open details for ${observation.title}`}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+    >
+      <td className="py-2"><Badge value={observation.severity} tone="severity" /></td>
+      <td className="w-1/2 max-w-0 py-2 pr-3">
+        <div className="font-medium text-[var(--text-primary)]">{observation.title}</div>
+        {context && (
+          <div className="truncate text-[12px] text-[var(--text-secondary)]" title={context} data-vulnerability-context>{context}</div>
+        )}
+        <div className="truncate text-[12px] text-[var(--text-muted)]">
+          {[observation.primary_vulnerability_id, observation.cvss_score !== undefined ? `CVSS ${observation.cvss_score}` : "", observationPackageLabel(observation)].filter(Boolean).join(" · ")}
+        </div>
+      </td>
+      <td className="py-2 text-[var(--text-secondary)]">{observationAssetLabel(observation)}</td>
+      <td className="py-2"><SourceTag sourceID={observation.source_id} onSelect={onSelectSource} /></td>
+      <td className="py-2"><Badge value={observation.status} /></td>
+      <td className="py-2 text-[var(--text-secondary)]">{displayDate(observation.last_seen_at ?? observation.observed_at)}</td>
+    </tr>
+  );
+}
+
 export default function VulnerabilitiesPage() {
   const [tenantID] = useQueryParamState("tenant_id");
   const [sourceID, setSourceID] = useQueryParamState("source_id");
   const [severity, setSeverity] = useQueryParamState("severity");
   const [status, setStatus] = useQueryParamState("status", "open");
   const [query, setQuery] = useQueryParamState("q");
+  const [scannerParam, setScannerParam] = useQueryParamState("scanner");
+  const [checkID, setCheckID] = useQueryParamState("check_id");
+  const [cloudAccountID, setCloudAccountID] = useQueryParamState("cloud_account_id");
+  const [cloudRegion, setCloudRegion] = useQueryParamState("cloud_region");
+  const [exploitParam, setExploitAvailable] = useQueryParamState("exploit_available");
+  const [fixParam, setFixAvailable] = useQueryParamState("fix_available");
+  const [observationID, setObservationID] = useQueryParamState("observation");
   const [cursors, setCursors] = useState<string[]>([]);
   const debouncedQuery = useDebouncedValue(query.trim());
+  const debouncedCheckID = useDebouncedValue(checkID.trim());
+  const debouncedCloudAccountID = useDebouncedValue(cloudAccountID.trim());
+  const debouncedCloudRegion = useDebouncedValue(cloudRegion.trim());
+  const scanners = useMemo(() => parseListParam(scannerParam), [scannerParam]);
+  const exploitAvailable = parseTriState(exploitParam);
+  const fixAvailable = parseTriState(fixParam);
   const tenant = tenantID.trim();
   const cursor = cursors.at(-1);
   const { user } = useCurrentUser();
@@ -125,8 +201,21 @@ export default function VulnerabilitiesPage() {
   const summary = useGRCQuery<VulnerabilitySummary>(grcPath("/vulnerabilities/summary", { tenant_id: tenant }));
   const profiles = useGRCQuery<{ profiles: VulnerabilityProfile[] }>(grcPath("/vulnerabilities/profiles", { tenant_id: tenant }));
   const observationsPath = useMemo(
-    () => vulnerabilityObservationsPath({ tenantID: tenant, sourceID, severity, status, query: debouncedQuery, cursor }),
-    [cursor, debouncedQuery, severity, sourceID, status, tenant],
+    () => vulnerabilityObservationsPath({
+      tenantID: tenant,
+      sourceID,
+      severity,
+      status,
+      query: debouncedQuery,
+      cursor,
+      scanners,
+      checkID: debouncedCheckID,
+      cloudAccountID: debouncedCloudAccountID,
+      cloudRegion: debouncedCloudRegion,
+      exploitAvailable,
+      fixAvailable,
+    }),
+    [cursor, debouncedCheckID, debouncedCloudAccountID, debouncedCloudRegion, debouncedQuery, exploitAvailable, fixAvailable, scanners, severity, sourceID, status, tenant],
   );
   const observations = useGRCQuery<VulnerabilityObservationPage>(observationsPath);
   const { mutate, saving, error: mutationError } = useGRCMutation();
@@ -136,6 +225,17 @@ export default function VulnerabilitiesPage() {
     setSourceID(value);
     resetPaging();
   }, [resetPaging, setSourceID]);
+  const updateFilter = useCallback((setter: (value: string) => void, value: string) => {
+    setter(value);
+    resetPaging();
+  }, [resetPaging]);
+  const toggleScanner = useCallback((scanner: string) => {
+    const next = scanners.includes(scanner) ? scanners.filter((value) => value !== scanner) : [...scanners, scanner];
+    setScannerParam(serializeListParam(next));
+    resetPaging();
+  }, [resetPaging, scanners, setScannerParam]);
+  const openObservation = useCallback((id: string) => setObservationID(id), [setObservationID]);
+  const closeObservation = useCallback(() => setObservationID(""), [setObservationID]);
   const [notice, setNotice] = useState("");
   const runProfileAction = useCallback(async (profile: VulnerabilityProfile, action: "sync" | "mapping/activate") => {
     setNotice("");
@@ -153,6 +253,8 @@ export default function VulnerabilitiesPage() {
   const profileRows = useMemo(() => profiles.data?.profiles ?? [], [profiles.data?.profiles]);
   const attentionProfiles = useMemo(() => profileRows.filter(profileNeedsAttention), [profileRows]);
   const rows = observations.data?.observations ?? [];
+  const scannerChoices = useMemo(() => scannerOptions(data?.by_scanner, scanners), [data?.by_scanner, scanners]);
+  const selectedObservation = rows.find((observation) => observation.id === observationID) ?? null;
 
   return (
     <div className="space-y-6" data-grc-page="vulnerabilities">
@@ -206,7 +308,7 @@ export default function VulnerabilitiesPage() {
         </Panel>
       )}
 
-      <Panel title="Observations" description="One row per source record. The same vulnerability reported by two sources appears twice, each with its own source tag.">
+      <Panel title="Observations" description="One row per source record. The same vulnerability reported by two sources appears twice, each with its own source tag. Select a row to see its full details.">
         <div className="grid gap-3 sm:grid-cols-4">
           <label className={labelClass}>Severity
             <select className={selectClass} value={severity} onChange={(event) => { setSeverity(event.target.value); resetPaging(); }}>
@@ -232,12 +334,60 @@ export default function VulnerabilitiesPage() {
             <input className={selectClass} value={query} placeholder="CVE, title, asset" onChange={(event) => { setQuery(event.target.value); resetPaging(); }} />
           </label>
         </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <label className={labelClass}>Check ID
+            <input className={selectClass} value={checkID} placeholder="Rule or plugin ID" onChange={(event) => updateFilter(setCheckID, event.target.value)} />
+          </label>
+          <label className={labelClass}>Cloud account
+            <input className={selectClass} value={cloudAccountID} placeholder="Account ID" onChange={(event) => updateFilter(setCloudAccountID, event.target.value)} />
+          </label>
+          <label className={labelClass}>Cloud region
+            <input className={selectClass} value={cloudRegion} placeholder="Region" onChange={(event) => updateFilter(setCloudRegion, event.target.value)} />
+          </label>
+          <label className={labelClass}>Exploit available
+            <select className={selectClass} value={exploitAvailable} onChange={(event) => updateFilter(setExploitAvailable, event.target.value)}>
+              <option value="">Any</option>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          </label>
+          <label className={labelClass}>Fix available
+            <select className={selectClass} value={fixAvailable} onChange={(event) => updateFilter(setFixAvailable, event.target.value)}>
+              <option value="">Any</option>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          </label>
+        </div>
+        {scannerChoices.length > 0 && (
+          <fieldset className="mt-3" data-vulnerability-scanner-filter>
+            <legend className={labelClass}>Scanner</legend>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {scannerChoices.map((scanner) => {
+                const active = scanners.includes(scanner);
+                const openCount = data?.by_scanner?.[scanner];
+                return (
+                  <button key={scanner} type="button" className={toggleClass(active)} aria-pressed={active} onClick={() => toggleScanner(scanner)}>
+                    <span>{scanner}</span>
+                    {openCount !== undefined && <span className="tabular-nums text-[11px] opacity-75">{openCount}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
         <AppliedFilterChips
           filters={[
             { label: "Source", value: sourceID, onClear: () => selectSource("") },
             { label: "Severity", value: severity, onClear: () => { setSeverity(""); resetPaging(); } },
             { label: "Status", value: status, onClear: () => { setStatus(""); resetPaging(); } },
             { label: "Search", value: query, onClear: () => { setQuery(""); resetPaging(); } },
+            { label: "Scanner", value: scanners.join(", "), onClear: () => updateFilter(setScannerParam, "") },
+            { label: "Check ID", value: checkID, onClear: () => updateFilter(setCheckID, "") },
+            { label: "Cloud account", value: cloudAccountID, onClear: () => updateFilter(setCloudAccountID, "") },
+            { label: "Cloud region", value: cloudRegion, onClear: () => updateFilter(setCloudRegion, "") },
+            { label: "Exploit available", value: triStateLabel(exploitAvailable), onClear: () => updateFilter(setExploitAvailable, "") },
+            { label: "Fix available", value: triStateLabel(fixAvailable), onClear: () => updateFilter(setFixAvailable, "") },
           ]}
         />
         <div className="mt-4">
@@ -251,19 +401,13 @@ export default function VulnerabilitiesPage() {
               </thead>
               <tbody>
                 {rows.map((observation) => (
-                  <tr key={observation.id} className="border-t border-[color:var(--border)] align-top" data-vulnerability-observation={observation.id}>
-                    <td className="py-2"><Badge value={observation.severity} tone="severity" /></td>
-                    <td className="py-2">
-                      <div className="font-medium text-[var(--text-primary)]">{observation.title}</div>
-                      <div className="text-[12px] text-[var(--text-muted)]">
-                        {[observation.primary_vulnerability_id, observation.cvss_score !== undefined ? `CVSS ${observation.cvss_score}` : "", observationPackageLabel(observation)].filter(Boolean).join(" · ")}
-                      </div>
-                    </td>
-                    <td className="py-2 text-[var(--text-secondary)]">{observationAssetLabel(observation)}</td>
-                    <td className="py-2"><SourceTag sourceID={observation.source_id} onSelect={selectSource} /></td>
-                    <td className="py-2"><Badge value={observation.status} /></td>
-                    <td className="py-2 text-[var(--text-secondary)]">{displayDate(observation.last_seen_at ?? observation.observed_at)}</td>
-                  </tr>
+                  <ObservationRow
+                    key={observation.id}
+                    observation={observation}
+                    onOpen={openObservation}
+                    onSelectSource={selectSource}
+                    selected={observation.id === observationID}
+                  />
                 ))}
               </tbody>
             </table>
@@ -278,6 +422,9 @@ export default function VulnerabilitiesPage() {
           </div>
         </div>
       </Panel>
+      {observationID && (
+        <VulnerabilityDetailDrawer observationID={observationID} onClose={closeObservation} preview={selectedObservation} tenantID={tenant} />
+      )}
     </div>
   );
 }
