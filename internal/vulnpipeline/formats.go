@@ -171,6 +171,36 @@ func normalizeBuiltin(format string, document any) ([]Draft, error) {
 	}
 }
 
+// builtinRevisions versions builtin adapters whose output changed for
+// records that were already ingested. Bumping an entry makes pulls that skip
+// already-delivered units (S3 cursors and manifest signatures) deliver them
+// once more, so stored observations pick up the new normalization. Upserts
+// are idempotent by observation ID.
+var builtinRevisions = map[string]int{
+	FormatVulnview: 2,
+}
+
+// normalizationRevision identifies the builtin normalization a pull's pages
+// will go through, resolving the declared format the way chooseFormat does.
+// An auto-detecting profile may receive any builtin document, so it carries
+// every revision. It is empty when no applicable adapter has a revision.
+func normalizationRevision(profileFormat string, pageFormat string) string {
+	declared := FormatAuto
+	for _, candidate := range []string{pageFormat, profileFormat} {
+		if candidate != "" && candidate != FormatAuto {
+			declared = candidate
+			break
+		}
+	}
+	parts := []string{}
+	for _, format := range Formats() {
+		if revision := builtinRevisions[format]; revision > 0 && (declared == FormatAuto || declared == format) {
+			parts = append(parts, format+":"+strconv.Itoa(revision))
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
 var nativeMapping = &Mapping{
 	RecordsPath: "observations",
 	Fields: map[string]FieldRule{
