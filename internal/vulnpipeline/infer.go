@@ -2,6 +2,7 @@ package vulnpipeline
 
 import (
 	"math"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,14 +58,14 @@ type fieldSpec struct {
 var fieldSpecs = map[string]fieldSpec{
 	FieldSourceRecordID:   {exact: []string{"id", "uuid", "findingid", "issueid", "alertid", "recordid", "guid", "key", "resultid", "detectionid", "occurrenceid"}, partial: []string{"findingid", "issueid"}, shape: idShape, unique: true, weight: 0.8},
 	FieldTitle:            {exact: []string{"title", "name", "summary", "rulename", "pluginname", "checkname", "headline", "issuetitle", "findingtitle", "vulnerabilityname", "message"}, partial: []string{"title", "name"}, shape: titleShape, weight: 1},
-	FieldDescription:      {exact: []string{"description", "details", "detail", "synopsis", "body", "longdescription", "explanation", "solution"}, partial: []string{"description", "detail"}, shape: descriptionShape, weight: 0.4},
+	FieldDescription:      {exact: []string{"description", "details", "detail", "synopsis", "body", "longdescription", "explanation"}, partial: []string{"description", "detail"}, shape: descriptionShape, weight: 0.4},
 	FieldVulnerabilityIDs: {exact: []string{"cve", "cves", "cveid", "cveids", "vulnid", "vulnerabilityid", "advisoryid", "ghsa", "aliases", "identifiers", "cvelist"}, partial: []string{"cve", "advisory"}, shape: vulnIDShape, shapeOnly: true, weight: 1, listTarget: true},
 	FieldCWEs:             {exact: []string{"cwe", "cwes", "cweid", "cweids"}, partial: []string{"cwe"}, shape: cweShape, weight: 0.3, listTarget: true},
 	FieldSeverity:         {exact: []string{"severity", "risk", "riskfactor", "level", "priority", "criticality", "severitylevel", "impact", "rating", "risklevel", "severityname"}, partial: []string{"severity", "risk"}, shape: severityShape, weight: 1},
 	FieldCVSSScore:        {exact: []string{"cvss", "cvssscore", "cvss3score", "cvss3basescore", "cvssbasescore", "basescore", "cvssv3", "cvssv3score", "cvss31score"}, partial: []string{"cvss"}, shape: cvssShape, weight: 0.5},
 	FieldCVSSVector:       {exact: []string{"vector", "cvssvector", "cvss3vector", "vectorstring", "cvssv3vector"}, partial: []string{"vector"}, shape: vectorShape, shapeOnly: true, weight: 0.3},
 	FieldStatus:           {exact: []string{"status", "state", "findingstatus", "lifecyclestate", "resolution", "workflowstatus"}, partial: []string{"status", "state"}, shape: statusShape, weight: 0.6},
-	FieldAssetIdentifier:  {exact: []string{"target", "asset", "host", "hostname", "ip", "ipv4", "ipaddress", "fqdn", "url", "resource", "resourceid", "assetid", "instanceid", "arn", "image", "repository", "repo", "endpoint", "uri", "assetname", "hostfqdn", "netbiosname"}, partial: []string{"host", "asset", "target", "resource"}, shape: nonEmptyShape, weight: 0.9},
+	FieldAssetIdentifier:  {exact: []string{"target", "asset", "host", "hostname", "ip", "ipv4", "ipaddress", "fqdn", "url", "resource", "resourceid", "resourcearn", "assetid", "instanceid", "arn", "image", "repository", "repo", "endpoint", "uri", "assetname", "hostfqdn", "netbiosname"}, partial: []string{"host", "asset", "target", "resource"}, shape: nonEmptyShape, weight: 0.9},
 	FieldAssetName:        {exact: []string{"displayname", "resourcename", "hostdisplayname", "assetlabel"}, partial: []string{"displayname"}, shape: nonEmptyShape, weight: 0.2},
 	FieldAssetType:        {exact: []string{"assettype", "resourcetype", "targettype", "artifacttype"}, partial: []string{"assettype", "resourcetype"}, shape: nonEmptyShape, weight: 0.2},
 	FieldImageDigest:      {exact: []string{"digest", "imagedigest", "repodigest", "manifestdigest"}, partial: []string{"digest"}, shape: digestShape, shapeOnly: true, weight: 0.4},
@@ -80,6 +81,28 @@ var fieldSpecs = map[string]fieldSpec{
 	FieldFirstSeenAt:      {exact: []string{"firstseen", "firstseenat", "firstfound", "firstdetected", "firstobserved", "createdat", "created", "discoveredat", "detectedat", "openedat", "firstdiscovered"}, partial: []string{"first", "created", "discovered"}, shape: timestampShape, weight: 0.4},
 	FieldLastSeenAt:       {exact: []string{"lastseen", "lastseenat", "lastfound", "lastdetected", "lastobserved", "updatedat", "updated", "modifiedat", "lastmodified"}, partial: []string{"last", "updated", "modified"}, shape: timestampShape, weight: 0.4},
 	FieldObservedAt:       {exact: []string{"observedat", "scantime", "scannedat", "scandate", "timestamp", "time", "eventtime"}, partial: []string{"scan", "observed"}, shape: timestampShape, weight: 0.2},
+
+	// Detail fields weigh less than the identity and triage fields above, so
+	// when both claim a key at the same score the core field wins it and the
+	// detail field takes its next best path.
+	FieldRemediation:      {exact: []string{"solution", "remediation", "recommendation", "fix", "mitigation", "remediationsteps", "remediationdetails", "remediationguidance", "howtofix"}, partial: []string{"remediation", "recommendation", "mitigation"}, shape: proseShape, weight: 0.3},
+	FieldImpact:           {exact: []string{"impact", "businessimpact", "impactdescription"}, partial: []string{"impact"}, shape: proseShape, weight: 0.2},
+	FieldCheckID:          {exact: []string{"ruleid", "pluginid", "checkid", "templateid", "rule", "policyid", "controlid", "queryid", "testid"}, partial: []string{"ruleid", "checkid", "pluginid"}, shape: idShape, weight: 0.3},
+	FieldCheckName:        {exact: []string{"rulename", "pluginname", "checkname", "templatename", "policyname", "controlname", "checktitle", "ruletitle"}, shape: titleShape, weight: 0.15},
+	FieldCloudAccountID:   {exact: []string{"accountid", "awsaccountid", "subscriptionid", "projectid", "gcpprojectid", "cloudaccountid"}, partial: []string{"accountid"}, shape: idShape, weight: 0.2},
+	FieldCloudRegion:      {exact: []string{"region", "awsregion", "cloudregion", "regionname"}, shape: regionShape, weight: 0.2},
+	FieldCloudProvider:    {exact: []string{"provider", "cloudprovider", "cloud", "cloudplatform", "cloudtype"}, shape: cloudProviderShape, weight: 0.2},
+	FieldResourceID:       {exact: []string{"resourceid", "arn", "resourcearn"}, shape: nonEmptyShape, weight: 0.2},
+	FieldNetworkPort:      {exact: []string{"port", "portnumber", "dstport", "destinationport", "serviceport"}, shape: portShape, weight: 0.2},
+	FieldNetworkProtocol:  {exact: []string{"protocol", "transport", "transportprotocol", "ipprotocol"}, shape: protocolShape, weight: 0.2},
+	FieldNetworkIP:        {exact: []string{"ip", "ipv4", "ipv6", "ipaddress", "hostip"}, shape: ipShape, weight: 0.2},
+	FieldExploitAvailable: {exact: []string{"exploitavailable", "exploitable", "hasexploit", "exploitexists", "exploitavailability"}, shape: boolShape, weight: 0.2},
+	FieldFixAvailable:     {exact: []string{"fixavailable", "haspatch", "patchavailable", "fixable", "isfixable", "hasfix"}, shape: boolShape, weight: 0.2},
+	FieldTags:             {exact: []string{"tags", "tag", "labels", "keywords"}, shape: tagShape, weight: 0.1, listTarget: true},
+	FieldEvidence:         {exact: []string{"evidence", "output", "proof", "pluginoutput"}, shape: anyTextShape, weight: 0.2, listTarget: true},
+	FieldCodeStartLine:    {exact: []string{"startline", "line", "linenumber", "lineno", "beginline"}, shape: lineShape, weight: 0.2},
+	FieldSourceURL:        {exact: []string{"permalink", "htmlurl", "weburl", "findingurl", "consoleurl", "detailsurl", "dashboardurl"}, shape: urlShape, weight: 0.2},
+	FieldStatusNote:       {exact: []string{"comment", "note", "notes", "statusnote", "justification", "statusreason", "dismissedreason", "dismissedcomment", "resolutionnote"}, shape: anyTextShape, weight: 0.1},
 }
 
 type candidateScore struct {
@@ -540,4 +563,68 @@ func timestampShape(value string) bool {
 
 func classShape(value string) bool {
 	return validClass(strings.ToLower(strings.TrimSpace(value)))
+}
+
+// proseShape accepts sentences rather than labels, which keeps short values
+// such as "High" under an impact key mapped to severity instead.
+func proseShape(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	return len(trimmed) >= 8 && strings.ContainsAny(trimmed, " \n\t") && parseBool(trimmed) == nil && !knownSeverityLabel(strings.ToLower(trimmed))
+}
+
+func anyTextShape(value string) bool {
+	return strings.TrimSpace(value) != ""
+}
+
+func tagShape(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	return trimmed != "" && len(trimmed) <= maxTagBytes
+}
+
+func boolShape(value string) bool {
+	return parseBool(value) != nil
+}
+
+func portShape(value string) bool {
+	port, err := strconv.Atoi(strings.TrimSpace(value))
+	return err == nil && port >= 1 && port <= 65535
+}
+
+func lineShape(value string) bool {
+	line, err := strconv.Atoi(strings.TrimSpace(value))
+	return err == nil && line >= 1 && line <= 10_000_000
+}
+
+func protocolShape(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "tcp", "udp", "icmp", "sctp":
+		return true
+	}
+	return false
+}
+
+func ipShape(value string) bool {
+	_, err := netip.ParseAddr(strings.TrimSpace(value))
+	return err == nil
+}
+
+func regionShape(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || len(trimmed) > 32 {
+		return false
+	}
+	for _, r := range trimmed {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func cloudProviderShape(value string) bool {
+	switch normalizeKey(value) {
+	case "aws", "amazon", "amazonwebservices", "azure", "microsoftazure", "gcp", "google", "googlecloud", "oci", "oracle", "oraclecloud", "alibaba", "alicloud", "ibm", "ibmcloud", "digitalocean", "kubernetes", "k8s":
+		return true
+	}
+	return false
 }

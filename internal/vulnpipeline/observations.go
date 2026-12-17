@@ -2,8 +2,10 @@ package vulnpipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -34,6 +36,13 @@ type ObservationView struct {
 	References []string          `json:"references,omitempty"`
 	Attributes map[string]string `json:"attributes,omitempty"`
 	ObservationLifecycleView
+	CheckID string `json:"check_id,omitempty"`
+	// The common detail model is flattened into the observation object.
+	// Evidence is present only on single-observation reads.
+	ports.VulnerabilityContext
+	// SourceRecord is the bounded, redacted source record, present only on
+	// single-observation reads.
+	SourceRecord json.RawMessage `json:"source_record,omitempty"`
 }
 
 // ObservationDetailsView describes the reported weakness. Its fields are
@@ -99,6 +108,11 @@ func ViewObservation(observation *ports.VulnerabilityObservation) ObservationVie
 		Asset:                  AssetView{Type: observation.AssetType, Identifier: observation.AssetIdentifier, Name: observation.AssetName, ImageDigest: observation.ImageDigest},
 		Location:               observation.Location, References: observation.References, Attributes: observation.Attributes,
 		ObservationLifecycleView: ObservationLifecycleView(lifecycle),
+		CheckID:                  observation.CheckID,
+		VulnerabilityContext:     observation.Context,
+	}
+	if observation.RawRecord != "" && json.Valid([]byte(observation.RawRecord)) {
+		view.SourceRecord = json.RawMessage(observation.RawRecord)
 	}
 	if observation.PackageName != "" || observation.PackageURL != "" {
 		view.Package = &PackageView{
@@ -131,6 +145,18 @@ func (s *Service) ListObservations(ctx context.Context, filter ports.Vulnerabili
 	if filter.SourceIDs, err = filterValues("source_id", filter.SourceIDs, identifierPattern.MatchString); err != nil {
 		return nil, err
 	}
+	if filter.Scanners, err = filterValues("scanner", filter.Scanners, filterTokenPattern.MatchString); err != nil {
+		return nil, err
+	}
+	if filter.AssetTypes, err = filterValues("asset_type", filter.AssetTypes, filterTokenPattern.MatchString); err != nil {
+		return nil, err
+	}
+	filter.CheckID = clean(filter.CheckID, maxCheckIDBytes)
+	filter.CloudProvider = strings.ToLower(clean(filter.CloudProvider, 32))
+	filter.CloudAccountID = clean(filter.CloudAccountID, 128)
+	filter.CloudRegion = strings.ToLower(clean(filter.CloudRegion, 64))
+	filter.NetworkHost = strings.ToLower(clean(filter.NetworkHost, maxShortFieldBytes))
+	filter.CodeRepository = clean(filter.CodeRepository, maxShortFieldBytes)
 	filter.ProfileID = strings.TrimSpace(filter.ProfileID)
 	filter.VulnerabilityID = strings.ToUpper(clean(filter.VulnerabilityID, 128))
 	filter.AssetIdentifier = clean(filter.AssetIdentifier, 1024)
@@ -144,10 +170,14 @@ func (s *Service) ListObservations(ctx context.Context, filter ports.Vulnerabili
 	}
 	view := &ObservationPageView{Observations: make([]ObservationView, 0, len(page.Observations)), NextCursor: page.NextCursor}
 	for _, observation := range page.Observations {
-		view.Observations = append(view.Observations, ViewObservation(observation))
+		view.Observations = append(view.Observations, ViewObservation(stripListOnlyDetail(observation)))
 	}
 	return view, nil
 }
+
+// filterTokenPattern bounds free-vocabulary filter values such as scanner
+// names and asset types.
+var filterTokenPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,127}$`)
 
 func filterValues(name string, values []string, valid func(string) bool) ([]string, error) {
 	out := []string{}
@@ -197,6 +227,7 @@ type SummaryView struct {
 	BySeverity               map[string]int      `json:"by_severity"`
 	ByClass                  map[string]int      `json:"by_class"`
 	ByStatus                 map[string]int      `json:"by_status"`
+	ByScanner                map[string]int      `json:"by_scanner"`
 	BySource                 []SourceSummaryView `json:"by_source"`
 	Profiles                 int                 `json:"profiles"`
 	ProfilesNeedingAttention int                 `json:"profiles_needing_attention"`
@@ -228,7 +259,7 @@ func (s *Service) Summary(ctx context.Context, tenantID string) (*SummaryView, e
 	view := &SummaryView{
 		Total: summary.Total, Open: summary.Open, DistinctOpenVulns: summary.DistinctOpenVulns, MultiSourceOpen: summary.MultiSourceOpen,
 		OldestOpenSeenAt: summary.OldestOpenSeenAt, BySeverity: zeroFilled(summary.BySeverity, Severities()),
-		ByClass: nonNil(summary.ByClass), ByStatus: zeroFilled(summary.ByStatus, Statuses()),
+		ByClass: nonNil(summary.ByClass), ByStatus: zeroFilled(summary.ByStatus, Statuses()), ByScanner: nonNil(summary.ByScanner),
 		BySource: make([]SourceSummaryView, 0, len(summary.BySource)), Profiles: len(profiles),
 	}
 	for _, source := range summary.BySource {

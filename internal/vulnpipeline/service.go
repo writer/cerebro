@@ -353,6 +353,7 @@ func (s *Service) process(ctx context.Context, profile *ports.VulnerabilityProfi
 		BatchID:        batch.ID,
 		MappingVersion: mappingVersion,
 		IngestedAt:     ingestedAt,
+		redact:         newRedactor(),
 	}
 	observations := []*ports.VulnerabilityObservation{}
 	byID := map[string]int{}
@@ -750,8 +751,9 @@ func (s *Service) Preview(request PreviewRequest) (*PreviewResult, error) {
 	}
 	now := s.clock()
 	result.Received = len(drafts)
+	finalize := finalizeContext{TenantID: "preview", ProfileID: "preview", SourceID: "preview", Format: result.Format, IngestedAt: now, redact: newRedactor()}
 	for _, draft := range drafts {
-		observation, problem := finalizeDraft(draft, finalizeContext{TenantID: "preview", ProfileID: "preview", SourceID: "preview", Format: result.Format, IngestedAt: now})
+		observation, problem := finalizeDraft(draft, finalize)
 		if problem != "" {
 			result.Quarantined++
 			if len(result.Problems) < maxProblemSamples {

@@ -1703,18 +1703,88 @@ const vulnerabilityObservationFixtures = [
     observed_at: generatedAt,
     ingested_at: generatedAt,
   },
-];
+  {
+    id: "vobs-posture-1",
+    profile_id: "cloud-posture",
+    source_id: "cloud-posture",
+    scanner: "prowler",
+    source_record_id: "posture-check-1",
+    correlation_key: "s3-bucket-public-read|arn:aws:s3:::example-public-assets",
+    format: "ocsf",
+    title: "S3 bucket allows public read access",
+    description: "The bucket policy grants s3:GetObject to every principal.",
+    class: "misconfiguration",
+    severity: "high",
+    status: "open",
+    asset: { type: "aws_s3_bucket", identifier: "arn:aws:s3:::example-public-assets", name: "example-public-assets" },
+    check_id: "s3_bucket_public_read",
+    check_name: "Ensure S3 buckets do not allow public read access",
+    source_url: "https://scanner.example.com/findings/posture-check-1",
+    scan_id: "scan-2026-01-15",
+    impact: "Anyone on the internet can list and download objects stored in the bucket.",
+    tags: ["public-exposure", "storage"],
+    exploit_available: false,
+    remediation: {
+      guidance: "Remove the public principal from the bucket policy and enable S3 Block Public Access on the account.",
+      fix_available: true,
+      fix_reference: "https://docs.example.com/s3/block-public-access",
+      effort: "low",
+    },
+    cloud: {
+      provider: "aws",
+      account_id: "123456789012",
+      account_name: "example-production",
+      region: "us-east-1",
+      service: "s3",
+      resource_type: "AWS::S3::Bucket",
+      resource_id: "arn:aws:s3:::example-public-assets",
+    },
+    compliance: [
+      { framework: "CIS AWS Foundations 3.0", controls: ["2.1.4"] },
+      { framework: "SOC 2", controls: ["CC6.1", "CC6.6"] },
+    ],
+    references: ["https://docs.example.com/s3/bucket-policies"],
+    attributes: { policy_statement_sid: "PublicRead" },
+    first_seen_at: generatedAt,
+    last_seen_at: generatedAt,
+    observed_at: generatedAt,
+    ingested_at: generatedAt,
+  },];
 
+const vulnerabilityObservationDetailFixture = (observationID: string) => {
+  const observation = vulnerabilityObservationFixtures.find((candidate) => candidate.id === observationID);
+  if (!observation) return null;
+  if (observation.id !== "vobs-posture-1") return observation;
+  return {
+    ...observation,
+    evidence: {
+      detail: "Bucket policy statement PublicRead allows Principal \"*\".",
+      analysis: "The statement is not limited by a condition, so it applies to anonymous requests.",
+      extracted: ["Principal: *", "Action: s3:GetObject"],
+      request: "GET /example-object HTTP/1.1\nHost: example-public-assets.s3.amazonaws.com",
+      response: "HTTP/1.1 200 OK\nContent-Type: text/plain",
+    },
+    source_record: {
+      check_id: "s3_bucket_public_read",
+      status: "FAIL",
+      resource_arn: "arn:aws:s3:::example-public-assets",
+      account_id: "123456789012",
+      region: "us-east-1",
+    },
+  };
+};
 const vulnerabilitySummaryFixture = () => ({
-  total: 2,
-  open: 2,
-  distinct_open_vulnerabilities: 1,
+  total: 3,
+  open: 3,
+  distinct_open_vulnerabilities: 2,
   multi_source_open: 2,
   oldest_open_seen_at: generatedAt,
-  by_severity: { critical: 1, high: 1, medium: 0, low: 0, info: 0, unknown: 0 },
-  by_class: { container_image: 1, package: 1 },
-  by_status: { open: 2 },
+  by_severity: { critical: 1, high: 2, medium: 0, low: 0, info: 0, unknown: 0 },
+  by_class: { container_image: 1, package: 1, misconfiguration: 1 },
+  by_status: { open: 3 },
+  by_scanner: { prowler: 1, strix: 1 },
   by_source: [
+    { source_id: "cloud-posture", total: 1, open: 1, by_severity: { high: 1 }, last_ingest_at: generatedAt },
     { source_id: "internal-scanner", total: 1, open: 1, by_severity: { high: 1 }, last_ingest_at: generatedAt },
     { source_id: "strix", total: 1, open: 1, by_severity: { critical: 1 }, last_ingest_at: generatedAt },
   ],
@@ -1778,12 +1848,35 @@ const vulnerabilityFixtureFor = (path: string, searchParams?: URLSearchParams) =
   const sourceID = searchParams?.get("source_id") ?? "";
   const severity = searchParams?.get("severity") ?? "";
   const status = searchParams?.get("status") ?? "";
+  const scanners = (searchParams?.getAll("scanner") ?? []).map((value) => value.toLowerCase());
+  const checkID = searchParams?.get("check_id") ?? "";
+  const cloudAccountID = searchParams?.get("cloud_account_id") ?? "";
+  const cloudRegion = searchParams?.get("cloud_region") ?? "";
+  const exploitAvailable = searchParams?.get("exploit_available") ?? "";
+  const fixAvailable = searchParams?.get("fix_available") ?? "";
   return {
-    observations: vulnerabilityObservationFixtures.filter((observation) =>
-      (!sourceID || observation.source_id === sourceID) &&
-      (!severity || observation.severity === severity) &&
-      (!status || observation.status === status)),
+    observations: vulnerabilityObservationFixtures.filter((observation) => {
+      const fields = observation as { check_id?: string; cloud?: { account_id?: string; region?: string }; exploit_available?: boolean; remediation?: { fix_available?: boolean } };
+      return (!sourceID || observation.source_id === sourceID) &&
+        (!severity || observation.severity === severity) &&
+        (!status || observation.status === status) &&
+        (scanners.length === 0 || scanners.includes((observation.scanner ?? "").toLowerCase())) &&
+        (!checkID || fields.check_id === checkID) &&
+        (!cloudAccountID || fields.cloud?.account_id === cloudAccountID) &&
+        (!cloudRegion || fields.cloud?.region === cloudRegion) &&
+        (!exploitAvailable || String(fields.exploit_available) === exploitAvailable) &&
+        (!fixAvailable || String(fields.remediation?.fix_available) === fixAvailable);
+    }),
   };
+};
+
+const vulnerabilityObservationFixtureResponse = (path: string) => {
+  const match = /^vulnerabilities\/observations\/([^/]+)$/.exec(path);
+  if (!match) return null;
+  const observation = vulnerabilityObservationDetailFixture(safeDecode(match[1]));
+  return observation
+    ? jsonFixture({ observation })
+    : jsonFixture({ error: "vulnerability observation not found" }, 404);
 };
 
 const customDashboardsFixture = () => ({
@@ -4996,6 +5089,11 @@ export const cerebroFixtureResponseFor = ({
       persisted: false,
       generated_at: generatedAt,
     });
+  }
+
+  const vulnerabilityObservationResponse = vulnerabilityObservationFixtureResponse(normalizedPath);
+  if (vulnerabilityObservationResponse) {
+    return vulnerabilityObservationResponse;
   }
 
   const vulnerabilityFixture = vulnerabilityFixtureFor(normalizedPath, searchParams);

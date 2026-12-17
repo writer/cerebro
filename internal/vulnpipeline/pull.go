@@ -64,6 +64,10 @@ type PullRequest struct {
 	ProfileID string
 	Config    map[string]string
 	Cursor    string
+	// Revision identifies the normalization emitted pages go through. A
+	// puller that skips units it already delivered delivers them again when
+	// the revision differs from the one its cursor was written under.
+	Revision string
 }
 
 // PullPage is one fetched payload.
@@ -84,6 +88,10 @@ type PullOutcome struct {
 	// Skipped describes units that can never be read (for example an
 	// oversized or corrupt object) and that the puller moved past.
 	Skipped []string
+	// Problems describe degraded but complete data, such as a record kept
+	// without optional enrichment. They are reported on the run result but,
+	// unlike Skipped, do not mark the profile with an error.
+	Problems []string
 }
 
 // PullRunResult summarizes one pull run, or a queued manual sync.
@@ -346,7 +354,7 @@ func (s *Service) runPull(ctx context.Context, profile *ports.VulnerabilityProfi
 		}
 		return err
 	}
-	outcome, err := puller.Pull(runCtx, PullRequest{TenantID: profile.TenantID, ProfileID: profile.ID, Config: config, Cursor: profile.PullCursor}, emit)
+	outcome, err := puller.Pull(runCtx, PullRequest{TenantID: profile.TenantID, ProfileID: profile.ID, Config: config, Cursor: profile.PullCursor, Revision: normalizationRevision(profile.Format, config["format"])}, emit)
 	stopped := errors.Is(err, errPullStopped)
 	if err != nil && !stopped {
 		return fail(err, outcome.Cursor)
@@ -357,6 +365,9 @@ func (s *Service) runPull(ctx context.Context, profile *ports.VulnerabilityProfi
 	for _, skipped := range outcome.Skipped {
 		result.Skipped++
 		result.addProblem(truncate(skipped, 512))
+	}
+	for _, problem := range outcome.Problems {
+		result.addProblem(truncate(problem, 512))
 	}
 	snapshot := outcome.Snapshot && !stopped
 	withheld := ""
