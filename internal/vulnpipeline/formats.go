@@ -383,14 +383,18 @@ func strixContext(record map[string]any, fixedVersion string) ports.Vulnerabilit
 	}
 	evidence := ports.VulnerabilityEvidence{
 		Detail:       text(record, "evidence"),
-		Analysis:     text(record, "technical_analysis"),
+		Analysis:     joinNonEmpty("\n\n", text(record, "technical_analysis"), labeled("Assumptions: ", text(record, "assumptions"))),
 		Reproduction: strixReproduction(text(record, "poc_description"), text(record, "poc_script_code")),
 	}
 	if evidence.Detail != "" || evidence.Analysis != "" || evidence.Reproduction != "" {
 		detail.Evidence = &evidence
 	}
-	detail.Network = strixNetwork(text(record, "endpoint"), text(record, "method"), text(record, "target"))
 	detail.Code = strixCode(record)
+	repository := ""
+	if detail.Code != nil {
+		repository = detail.Code.Repository
+	}
+	detail.Network = strixNetwork(text(record, "endpoint"), text(record, "method"), text(record, "target"), repository)
 	return detail
 }
 
@@ -406,24 +410,40 @@ func strixReproduction(description string, script string) string {
 }
 
 // strixNetwork locates a live finding. Strix reports endpoint as a path on
-// the target, so the URL is the target origin joined with that path.
-func strixNetwork(endpoint string, method string, target string) *ports.VulnerabilityNetworkContext {
-	network := ports.VulnerabilityNetworkContext{Method: method}
+// the target, so the URL is the target origin joined with that path. When the
+// target is the source repository (a white-box test), the path is an
+// application route, not a URL on the repository host, so no URL is built and
+// the path stays in the observation's location.
+func strixNetwork(endpoint string, method string, target string, repository string) *ports.VulnerabilityNetworkContext {
+	network := ports.VulnerabilityNetworkContext{}
 	switch {
 	case absoluteHTTPURL(endpoint) != nil:
 		network.URL = endpoint
 	case strings.HasPrefix(endpoint, "/") && !strings.HasPrefix(endpoint, "//"):
-		if origin := absoluteHTTPURL(target); origin != nil {
+		if origin := absoluteHTTPURL(target); origin != nil && !strixRepositoryTarget(origin, repository) {
 			network.URL = origin.Scheme + "://" + origin.Host + endpoint
 		}
 	}
-	if parsed := absoluteHTTPURL(network.URL); parsed != nil {
-		network.Host = parsed.Hostname()
-	}
-	if network == (ports.VulnerabilityNetworkContext{}) {
+	parsed := absoluteHTTPURL(network.URL)
+	if parsed == nil {
 		return nil
 	}
+	network.Host = parsed.Hostname()
+	network.Method = method
 	return &network
+}
+
+var codeHostingHosts = map[string]bool{"github.com": true, "gitlab.com": true, "bitbucket.org": true, "dev.azure.com": true}
+
+func strixRepositoryTarget(target *url.URL, repository string) bool {
+	host := strings.ToLower(target.Hostname())
+	if codeHostingHosts[host] {
+		return true
+	}
+	if parsed := absoluteHTTPURL(repository); parsed != nil {
+		return strings.EqualFold(parsed.Hostname(), host) && strings.Trim(parsed.Path, "/") != "" && strings.EqualFold(strings.Trim(parsed.Path, "/"), strings.Trim(target.Path, "/"))
+	}
+	return false
 }
 
 func absoluteHTTPURL(raw string) *url.URL {
@@ -1450,6 +1470,13 @@ func recordKey(parts ...string) string {
 		return "key:" + shortHash(parts...)
 	}
 	return key
+}
+
+func labeled(label string, value string) string {
+	if strings.TrimSpace(value) == "" {
+		return ""
+	}
+	return label + value
 }
 
 func joinNonEmpty(separator string, values ...string) string {

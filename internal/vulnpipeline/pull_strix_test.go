@@ -362,3 +362,34 @@ func TestNormalizeStrixDetailEdges(t *testing.T) {
 		t.Fatalf("no fix information should leave remediation unset: %+v", relative.Remediation)
 	}
 }
+
+// A white-box pentest names the repository as its target and reports the
+// route as endpoint; joining them would point at the code host.
+func TestNormalizeStrixRepositoryTargetKeepsRouteOutOfNetwork(t *testing.T) {
+	document := mustDecode(t, `{"items":[
+ {"id":"w-1","title":"Race","target":"https://github.com/example/app","finding_type":"live_pentest","endpoint":"/organization/{id}/config","method":"PATCH",
+  "technical_analysis":"Two writers insert.","assumptions":"Needs two admin sessions.","location_meta":{"branch":"main","repo_url":"https://github.com/example/app"},
+  "code_locations":[{"file":"app/service.py","label":"get-or-create","start_line":10,"end_line":20}]},
+ {"id":"w-2","title":"Self-hosted","target":"https://git.example.com/team/app","finding_type":"live_pentest","endpoint":"/login",
+  "location_meta":{"repo_url":"https://git.example.com/team/app"}}
+]}`)
+	drafts, err := normalizeStrix(document)
+	if err != nil || len(drafts) != 2 {
+		t.Fatalf("normalizeStrix() = %d drafts, %v", len(drafts), err)
+	}
+	for _, draft := range drafts {
+		if draft.Observation.Context.Network != nil {
+			t.Fatalf("%s: repository target must not produce a network URL: %+v", draft.Observation.SourceRecordID, draft.Observation.Context.Network)
+		}
+	}
+	first := drafts[0].Observation
+	if first.Location != "/organization/{id}/config" {
+		t.Fatalf("location = %q, want the route", first.Location)
+	}
+	if code := first.Context.Code; code == nil || code.Repository != "https://github.com/example/app" || len(code.Locations) != 1 {
+		t.Fatalf("code = %+v", code)
+	}
+	if evidence := first.Context.Evidence; evidence == nil || evidence.Analysis != "Two writers insert.\n\nAssumptions: Needs two admin sessions." {
+		t.Fatalf("evidence = %+v", evidence)
+	}
+}
