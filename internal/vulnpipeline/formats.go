@@ -67,6 +67,7 @@ const (
 	FormatOSV       = "osv_scanner"
 	FormatTrivy     = "trivy"
 	FormatGrype     = "grype"
+	FormatVulnview  = "vulnview"
 	FormatGeneric   = "generic"
 )
 
@@ -75,7 +76,7 @@ const NativeSchema = "cerebro.vulnerability/v1"
 
 // Formats returns every declarable profile format.
 func Formats() []string {
-	return []string{FormatAuto, FormatNative, FormatStrix, FormatSARIF, FormatCycloneDX, FormatOSV, FormatTrivy, FormatGrype, FormatGeneric}
+	return []string{FormatAuto, FormatNative, FormatStrix, FormatSARIF, FormatCycloneDX, FormatOSV, FormatTrivy, FormatGrype, FormatVulnview, FormatGeneric}
 }
 
 func validFormat(format string) bool {
@@ -122,6 +123,9 @@ func detectFormat(document any) string {
 		if strixRecord(typed) {
 			return FormatStrix
 		}
+		if isVulnviewShard(typed) {
+			return FormatVulnview
+		}
 	case []any:
 		if len(typed) > 0 && strixRecord(typed[0]) {
 			return FormatStrix
@@ -157,6 +161,8 @@ func normalizeBuiltin(format string, document any) ([]Draft, error) {
 		return normalizeTrivy(document)
 	case FormatGrype:
 		return normalizeGrype(document)
+	case FormatVulnview:
+		return normalizeVulnview(document)
 	default:
 		return nil, fmt.Errorf("format %q has no builtin adapter", format)
 	}
