@@ -333,7 +333,12 @@ func TestTenablePullerConfigValidation(t *testing.T) {
 			t.Errorf("%s: expected an error", name)
 		}
 	}
-	if _, err := tenableAPIKeys(map[string]string{"access_key": "a;secretKey=x", "secret_key": "s"}); err == nil || strings.Contains(err.Error(), "secretKey=x") {
-		t.Fatalf("header injection error = %v", err)
+	_, err := tenableAPIKeys(map[string]string{"access_key": "a;secretKey=x", "secret_key": "s"})
+	if err == nil {
+		t.Fatal("header injection: expected an error")
+	}
+	// The error must not echo the rejected key value.
+	if message := fmt.Sprint(err); strings.Contains(message, "secretKey=x") {
+		t.Fatalf("header injection error leaks the key: %s", message)
 	}
 }
