@@ -198,6 +198,10 @@ func (s *Service) Put(ctx context.Context, req *cerebrov1.PutSourceRuntimeReques
 	if err := s.store.PutSourceRuntime(ctx, runtime); err != nil {
 		return nil, err
 	}
+	runtime, err = s.applyExplicitLifecycle(ctx, runtime)
+	if err != nil {
+		return nil, err
+	}
 	return &cerebrov1.PutSourceRuntimeResponse{Runtime: redactRuntime(runtime)}, nil
 }
 
@@ -235,6 +239,13 @@ func (s *Service) PutRuntimes(ctx context.Context, req PutRuntimesRequest) (*Put
 			return nil, err
 		}
 	}
+	for index, runtime := range runtimes {
+		updated, err := s.applyExplicitLifecycle(ctx, runtime)
+		if err != nil {
+			return nil, fmt.Errorf("source runtime %d: %w", index, err)
+		}
+		runtimes[index] = updated
+	}
 	redacted := make([]*cerebrov1.SourceRuntime, 0, len(runtimes))
 	for _, runtime := range runtimes {
 		redacted = append(redacted, redactRuntime(runtime))
@@ -255,6 +266,9 @@ func (s *Service) preparePutRuntime(ctx context.Context, input *cerebrov1.Source
 	}
 	if _, err := applicationWorkspaceIDForRuntime(runtime); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+	}
+	if _, _, err := explicitLifecycleChange(runtime.GetConfig()); err != nil {
+		return nil, err
 	}
 	existing, err := s.lookupRuntime(ctx, runtime.GetId())
 	switch {
@@ -1543,7 +1557,7 @@ func mergeRuntime(existing *cerebrov1.SourceRuntime, incoming *cerebrov1.SourceR
 	}
 	resetProgress := existing.GetSourceId() != incoming.GetSourceId() ||
 		existing.GetTenantId() != incoming.GetTenantId() ||
-		!sameConfig(userConfig(existing.GetConfig()), userConfig(incoming.GetConfig())) ||
+		!sameConfig(progressUserConfig(existing.GetConfig()), progressUserConfig(incoming.GetConfig())) ||
 		progressConfigHashChanged(existing.GetConfig(), incoming.GetConfig())
 	if !resetProgress {
 		incoming.Checkpoint = cloneCheckpoint(existing.GetCheckpoint())
@@ -1653,6 +1667,17 @@ func userConfig(config map[string]string) map[string]string {
 	return cloned
 }
 
+// progressUserConfig is the operator config that determines what a source
+// reads. Lifecycle keys are excluded so pausing or rescheduling a runtime
+// keeps its checkpoint.
+func progressUserConfig(config map[string]string) map[string]string {
+	cloned := userConfig(config)
+	for _, key := range sourcehealth.LifecycleConfigKeys {
+		delete(cloned, key)
+	}
+	return cloned
+}
+
 func resolvedConfig(config map[string]string) map[string]string {
 	cloned := make(map[string]string, len(config))
 	for key, value := range config {
@@ -1709,7 +1734,7 @@ func progressConfigHashForRuntime(rawConfig map[string]string, resolvedConfig ma
 
 func hasProgressConfigReferences(config map[string]string, resolvedConfig map[string]string) bool {
 	for key, value := range config {
-		if key == runtimeProgressConfigHashKey || sourceconfig.InternalKey(key) || progressHashSensitiveConfigKey(key) {
+		if key == runtimeProgressConfigHashKey || sourceconfig.InternalKey(key) || progressHashSensitiveConfigKey(key) || sourcehealth.LifecycleConfigKey(key) {
 			continue
 		}
 		if sourceconfig.LiteralEnvPrefixKey(key) && resolvedConfig[key] == value {
@@ -1733,7 +1758,7 @@ func progressConfigHashChanged(existing map[string]string, incoming map[string]s
 func progressConfigHash(config map[string]string) string {
 	keys := make([]string, 0, len(config))
 	for key := range config {
-		if key == runtimeProgressConfigHashKey || sourceconfig.InternalKey(key) || progressHashSensitiveConfigKey(key) {
+		if key == runtimeProgressConfigHashKey || sourceconfig.InternalKey(key) || progressHashSensitiveConfigKey(key) || sourcehealth.LifecycleConfigKey(key) {
 			continue
 		}
 		keys = append(keys, key)

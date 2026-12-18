@@ -22,6 +22,13 @@ func FromRuntime(runtime *cerebrov1.SourceRuntime, generatedAt time.Time, graphR
 		ExpectedCadenceSeconds: health.ExpectedCadenceSeconds, StaleAfterSeconds: health.StaleAfterSeconds,
 		ScheduleContextConfigured: health.ScheduleContextConfigured, GeneratedAt: generatedAt.UTC().Format(time.RFC3339Nano),
 	}
+	if interval := sourcehealth.RuntimeSyncInterval(runtime); interval > 0 {
+		seconds := int64(interval / time.Second)
+		record.SyncIntervalSeconds = &seconds
+		if next := sourcehealth.RuntimeNextScheduledSync(runtime); !next.IsZero() {
+			record.NextScheduledSyncAt = next.UTC().Format(time.RFC3339Nano)
+		}
+	}
 	if policy, err := resourcescope.FromConfig(runtime.GetConfig()); err == nil && !policy.Empty() {
 		record.ScopePolicy = &policy
 	}

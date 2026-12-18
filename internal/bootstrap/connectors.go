@@ -123,6 +123,7 @@ type connectorCatalogRuntimeState struct {
 	ConfiguredRuntimes     int    `json:"configured_runtimes"`
 	HealthyRuntimes        int    `json:"healthy_runtimes"`
 	NeedsAttentionRuntimes int    `json:"needs_attention_runtimes"`
+	PausedRuntimes         int    `json:"paused_runtimes,omitempty"`
 }
 type connectorCatalogSetupState struct {
 	ConnectionMethods []connectorConnectionMethodView `json:"connection_methods,omitempty"`
@@ -183,30 +184,37 @@ type connectorLibraryPage struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 }
 type connectorCatalogSummaryEntry struct {
-	SourceID               string   `json:"source_id"`
-	DisplayName            string   `json:"display_name,omitempty"`
-	Status                 string   `json:"status,omitempty"`
-	ConfiguredRuntimes     int      `json:"configured_runtimes,omitempty"`
-	HealthyRuntimes        int      `json:"healthy_runtimes,omitempty"`
-	NeedsAttentionRuntimes int      `json:"needs_attention_runtimes,omitempty"`
-	CatalogStatus          string   `json:"catalog_status,omitempty"`
-	ClassifierOutput       string   `json:"classifier_output,omitempty"`
-	AuthModel              string   `json:"auth_model,omitempty"`
-	RuntimeExecutable      bool     `json:"runtime_executable,omitempty"`
-	CatalogCategories      []string `json:"catalog_categories,omitempty"`
-	DefinitionOrigin       string   `json:"definition_origin,omitempty"`
-	ReadinessStage         string   `json:"readiness_stage,omitempty"`
-	ValidationGrade        string   `json:"validation_grade,omitempty"`
-	Cataloged              bool     `json:"cataloged"`
-	Callable               bool     `json:"callable"`
-	AccessStatus           string   `json:"access_status,omitempty"`
-	SetupAllowed           bool     `json:"setup_allowed"`
-	Requestable            bool     `json:"requestable,omitempty"`
-	IntegrationLevel       string   `json:"integration_level,omitempty"`
-	IntegrationScore       int      `json:"integration_score,omitempty"`
-	ResourceFamilyCount    int      `json:"resource_family_count,omitempty"`
-	EmittedKindCount       int      `json:"emitted_kind_count,omitempty"`
-	ScopeOptionCount       int      `json:"scope_option_count,omitempty"`
+	SourceID    string `json:"source_id"`
+	DisplayName string `json:"display_name,omitempty"`
+	Status      string `json:"status,omitempty"`
+	connectorCatalogSummaryRuntimeCounts
+	CatalogStatus       string   `json:"catalog_status,omitempty"`
+	ClassifierOutput    string   `json:"classifier_output,omitempty"`
+	AuthModel           string   `json:"auth_model,omitempty"`
+	RuntimeExecutable   bool     `json:"runtime_executable,omitempty"`
+	CatalogCategories   []string `json:"catalog_categories,omitempty"`
+	DefinitionOrigin    string   `json:"definition_origin,omitempty"`
+	ReadinessStage      string   `json:"readiness_stage,omitempty"`
+	ValidationGrade     string   `json:"validation_grade,omitempty"`
+	Cataloged           bool     `json:"cataloged"`
+	Callable            bool     `json:"callable"`
+	AccessStatus        string   `json:"access_status,omitempty"`
+	SetupAllowed        bool     `json:"setup_allowed"`
+	Requestable         bool     `json:"requestable,omitempty"`
+	IntegrationLevel    string   `json:"integration_level,omitempty"`
+	IntegrationScore    int      `json:"integration_score,omitempty"`
+	ResourceFamilyCount int      `json:"resource_family_count,omitempty"`
+	EmittedKindCount    int      `json:"emitted_kind_count,omitempty"`
+	ScopeOptionCount    int      `json:"scope_option_count,omitempty"`
+}
+
+// connectorCatalogSummaryRuntimeCounts is embedded in the catalog summary
+// entry, so its fields serialize at the top level.
+type connectorCatalogSummaryRuntimeCounts struct {
+	ConfiguredRuntimes     int `json:"configured_runtimes,omitempty"`
+	HealthyRuntimes        int `json:"healthy_runtimes,omitempty"`
+	NeedsAttentionRuntimes int `json:"needs_attention_runtimes,omitempty"`
+	PausedRuntimes         int `json:"paused_runtimes,omitempty"`
 }
 type connectorLibraryCounts struct {
 	Total        int `json:"total"`
@@ -238,6 +246,7 @@ type connectorOperationsSummary struct {
 	TotalConnections     int    `json:"total_connections"`
 	HealthyConnections   int    `json:"healthy_connections"`
 	NeedsAttention       int    `json:"needs_attention"`
+	PausedConnections    int    `json:"paused_connections,omitempty"`
 	LastActivityAt       string `json:"last_activity_at,omitempty"`
 	SyncFrequencySeconds *int64 `json:"sync_frequency_seconds,omitempty"`
 	ResourceTypes        int    `json:"resource_types"`
@@ -262,6 +271,9 @@ type connectorConnectionView struct {
 	CheckpointCursorPresent bool                  `json:"checkpoint_cursor_present"`
 	NextAction              string                `json:"next_action"`
 	ScopePolicy             *resourcescope.Policy `json:"scope_policy,omitempty"`
+	EnabledState            string                `json:"enabled_state"`
+	SyncIntervalSeconds     *int64                `json:"sync_interval_seconds,omitempty"`
+	NextScheduledSyncAt     string                `json:"next_scheduled_sync_at,omitempty"`
 }
 type connectorActivityView struct {
 	ID                string `json:"id"`
@@ -680,30 +692,48 @@ func pageConnectorLibraryEntries(entries []connectorCatalogEntry, pagination con
 
 func summarizeConnectorCatalogEntry(entry connectorCatalogEntry) connectorCatalogSummaryEntry {
 	return connectorCatalogSummaryEntry{
-		SourceID:               entry.SourceID,
-		DisplayName:            entry.DisplayName,
-		Status:                 entry.Status,
-		ConfiguredRuntimes:     entry.ConfiguredRuntimes,
-		HealthyRuntimes:        entry.HealthyRuntimes,
-		NeedsAttentionRuntimes: entry.NeedsAttentionRuntimes,
-		CatalogStatus:          entry.CatalogStatus,
-		ClassifierOutput:       entry.ClassifierOutput,
-		AuthModel:              entry.AuthModel,
-		RuntimeExecutable:      entry.RuntimeExecutable,
-		CatalogCategories:      append([]string{}, entry.CatalogCategories...),
-		DefinitionOrigin:       entry.DefinitionOrigin,
-		ReadinessStage:         entry.ReadinessStage,
-		ValidationGrade:        entry.ValidationGrade,
-		Cataloged:              entry.Cataloged,
-		Callable:               entry.Callable,
-		AccessStatus:           entry.AccessStatus,
-		SetupAllowed:           entry.SetupAllowed,
-		Requestable:            entry.Requestable,
-		IntegrationLevel:       entry.IntegrationDepth.Level,
-		IntegrationScore:       entry.IntegrationDepth.Score,
-		ResourceFamilyCount:    entry.IntegrationDepth.ResourceFamilies,
-		EmittedKindCount:       entry.IntegrationDepth.EmittedKinds,
-		ScopeOptionCount:       entry.IntegrationDepth.ScopeOptions,
+		SourceID:    entry.SourceID,
+		DisplayName: entry.DisplayName,
+		Status:      entry.Status,
+		connectorCatalogSummaryRuntimeCounts: connectorCatalogSummaryRuntimeCounts{
+			ConfiguredRuntimes:     entry.ConfiguredRuntimes,
+			HealthyRuntimes:        entry.HealthyRuntimes,
+			NeedsAttentionRuntimes: entry.NeedsAttentionRuntimes,
+			PausedRuntimes:         entry.PausedRuntimes,
+		},
+		CatalogStatus:       entry.CatalogStatus,
+		ClassifierOutput:    entry.ClassifierOutput,
+		AuthModel:           entry.AuthModel,
+		RuntimeExecutable:   entry.RuntimeExecutable,
+		CatalogCategories:   append([]string{}, entry.CatalogCategories...),
+		DefinitionOrigin:    entry.DefinitionOrigin,
+		ReadinessStage:      entry.ReadinessStage,
+		ValidationGrade:     entry.ValidationGrade,
+		Cataloged:           entry.Cataloged,
+		Callable:            entry.Callable,
+		AccessStatus:        entry.AccessStatus,
+		SetupAllowed:        entry.SetupAllowed,
+		Requestable:         entry.Requestable,
+		IntegrationLevel:    entry.IntegrationDepth.Level,
+		IntegrationScore:    entry.IntegrationDepth.Score,
+		ResourceFamilyCount: entry.IntegrationDepth.ResourceFamilies,
+		EmittedKindCount:    entry.IntegrationDepth.EmittedKinds,
+		ScopeOptionCount:    entry.IntegrationDepth.ScopeOptions,
+	}
+}
+
+// applyConnectorRuntimeCount records runtime tallies on a catalog entry. A
+// connector whose runtimes are all disabled is "paused", not unhealthy.
+func applyConnectorRuntimeCount(state *connectorCatalogRuntimeState, count sourcecertification.RuntimeCount, setStatus bool) {
+	if count.Total == 0 {
+		return
+	}
+	state.ConfiguredRuntimes = count.Total
+	state.HealthyRuntimes = count.Healthy
+	state.NeedsAttentionRuntimes = count.NeedsAttention()
+	state.PausedRuntimes = count.Disabled
+	if setStatus {
+		state.Status = count.Status()
 	}
 }
 
@@ -758,19 +788,7 @@ func (a *App) connectorLibraryWithPolicy(r *http.Request, tenantID string, polic
 		if !a.applyConnectorAccess(&entry, tenantID) {
 			continue
 		}
-		if count := counts[source.GetId()]; count.Total > 0 {
-			entry.ConfiguredRuntimes = count.Total
-			entry.HealthyRuntimes = count.Healthy
-			entry.NeedsAttentionRuntimes = count.Total - count.Healthy
-			switch {
-			case count.Healthy == count.Total:
-				entry.Status = "connected"
-			case count.Healthy > 0:
-				entry.Status = "degraded"
-			default:
-				entry.Status = "needs_attention"
-			}
-		}
+		applyConnectorRuntimeCount(&entry.connectorCatalogRuntimeState, counts[source.GetId()], true)
 		applyConnectorCertification(&entry, observations[source.GetId()], now, policy)
 		entries = append(entries, entry)
 		seen[source.GetId()] = struct{}{}
@@ -817,19 +835,7 @@ func (a *App) connectorLibraryWithPolicy(r *http.Request, tenantID string, polic
 		if !a.applyConnectorAccess(&entry, tenantID) {
 			continue
 		}
-		if count := counts[sourceID]; count.Total > 0 {
-			entry.ConfiguredRuntimes = count.Total
-			entry.HealthyRuntimes = count.Healthy
-			entry.NeedsAttentionRuntimes = count.Total - count.Healthy
-			switch {
-			case count.Healthy == count.Total:
-				entry.Status = "connected"
-			case count.Healthy > 0:
-				entry.Status = "degraded"
-			default:
-				entry.Status = "needs_attention"
-			}
-		}
+		applyConnectorRuntimeCount(&entry.connectorCatalogRuntimeState, counts[sourceID], true)
 		applyConnectorCertification(&entry, observations[sourceID], now, policy)
 		entries = append(entries, entry)
 		seen[sourceID] = struct{}{}
@@ -861,11 +867,7 @@ func (a *App) connectorLibraryWithPolicy(r *http.Request, tenantID string, polic
 		if !a.applyConnectorAccess(&entry, tenantID) {
 			continue
 		}
-		if count := counts[sourceID]; count.Total > 0 {
-			entry.ConfiguredRuntimes = count.Total
-			entry.HealthyRuntimes = count.Healthy
-			entry.NeedsAttentionRuntimes = count.Total - count.Healthy
-		}
+		applyConnectorRuntimeCount(&entry.connectorCatalogRuntimeState, counts[sourceID], false)
 		applyConnectorCertification(&entry, observations[sourceID], now, policy)
 		entries = append(entries, entry)
 	}
@@ -2750,10 +2752,14 @@ func connectorOperationsSummaryFromHealth(entry connectorCatalogEntry, records [
 	status := "not_configured"
 	reason := "No active connection is configured."
 	topIssue := reason
+	paused := 0
 	for _, record := range records {
-		if strings.EqualFold(record.Status, "healthy") && sourceRuntimeGraphState(record) == "current" {
+		switch {
+		case connectorRecordDisabled(record):
+			paused++
+		case strings.EqualFold(record.Status, "healthy") && sourceRuntimeGraphState(record) == "current":
 			healthy++
-		} else {
+		default:
 			needsAttention++
 		}
 		if record.ExpectedCadenceSeconds != nil && (syncFrequency == nil || *record.ExpectedCadenceSeconds < *syncFrequency) {
@@ -2766,6 +2772,10 @@ func connectorOperationsSummaryFromHealth(entry connectorCatalogEntry, records [
 	}
 	if total > 0 {
 		switch {
+		case paused == total:
+			status = "paused"
+			reason = "Every connection is paused."
+			topIssue = ""
 		case connectorAnyRecordFailing(records):
 			status = "bad"
 			reason = "At least one connection has a failing sync, graph, or probe signal."
@@ -2795,6 +2805,7 @@ func connectorOperationsSummaryFromHealth(entry connectorCatalogEntry, records [
 		TotalConnections:     total,
 		HealthyConnections:   healthy,
 		NeedsAttention:       needsAttention,
+		PausedConnections:    paused,
 		LastActivityAt:       lastActivityAt,
 		SyncFrequencySeconds: syncFrequency,
 		ResourceTypes:        len(entry.EmittedKinds),
@@ -2825,6 +2836,9 @@ func connectorConnectionsFromHealth(records []sourceRuntimeHealthRecord) []conne
 			CheckpointCursorPresent: record.CheckpointCursorPresent,
 			NextAction:              connectorConnectionNextAction(status, record),
 			ScopePolicy:             record.ScopePolicy,
+			EnabledState:            record.EnabledState,
+			SyncIntervalSeconds:     record.SyncIntervalSeconds,
+			NextScheduledSyncAt:     record.NextScheduledSyncAt,
 		})
 	}
 	sort.Slice(connections, func(i, j int) bool {
@@ -2885,8 +2899,15 @@ func limitConnectorActivity(activity []connectorActivityView, limit int) []conne
 	return activity[:limit]
 }
 
+func connectorRecordDisabled(record sourceRuntimeHealthRecord) bool {
+	return strings.EqualFold(strings.TrimSpace(record.EnabledState), "disabled")
+}
+
 func connectorAnyRecordFailing(records []sourceRuntimeHealthRecord) bool {
 	for _, record := range records {
+		if connectorRecordDisabled(record) {
+			continue
+		}
 		if strings.EqualFold(record.Status, "failing") || sourceRuntimeGraphState(record) == "failed" || strings.EqualFold(record.ContractProbeState, "failure") {
 			return true
 		}
@@ -2896,6 +2917,9 @@ func connectorAnyRecordFailing(records []sourceRuntimeHealthRecord) bool {
 
 func connectorAnyRecordRefreshNeeded(records []sourceRuntimeHealthRecord) bool {
 	for _, record := range records {
+		if connectorRecordDisabled(record) {
+			continue
+		}
 		if strings.EqualFold(record.Status, "stale") || record.CursorPending {
 			return true
 		}
@@ -2908,6 +2932,9 @@ func connectorAnyRecordRefreshNeeded(records []sourceRuntimeHealthRecord) bool {
 }
 
 func connectorConnectionReadiness(record sourceRuntimeHealthRecord) string {
+	if connectorRecordDisabled(record) {
+		return "paused"
+	}
 	if strings.EqualFold(record.Status, "failing") || sourceRuntimeGraphState(record) == "failed" || strings.EqualFold(record.ContractProbeState, "failure") {
 		return "bad"
 	}
@@ -2931,6 +2958,8 @@ func connectorConnectionNextAction(status string, record sourceRuntimeHealthReco
 		return "run_sync"
 	case "healthy":
 		return "monitor"
+	case "paused":
+		return "resume_connection"
 	default:
 		return "inspect_connection"
 	}

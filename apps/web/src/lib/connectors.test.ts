@@ -23,6 +23,10 @@ import {
   sourceActivationPlanPath,
   sourceActivationPlanStatusLabel,
   sourceRuntimeSyncPath,
+  sourceRuntimePath,
+  sourceRuntimeSyncIntervalLabel,
+  sourceRuntimeLifecycleErrorMessage,
+  connectionPaused,
   connectorIntegrationDepthLabel,
   connectorIsCatalogOnly,
   connectorMatchesSlug,
@@ -466,5 +470,24 @@ describe("dynamic connector definitions", () => {
         { id: "activation.fixture", title: "Fixture", category: "activation", status: "ready" },
       ],
     })).toEqual({ definition: 1, activation: 2 });
+  });
+});
+
+describe("source runtime lifecycle helpers", () => {
+  it("builds the runtime path and labels schedules", () => {
+    expect(sourceRuntimePath("okta/prod")).toBe("/source-runtimes/okta%2Fprod");
+    expect(sourceRuntimeSyncIntervalLabel(undefined)).toBe("Every orchestrator pass");
+    expect(sourceRuntimeSyncIntervalLabel(0)).toBe("Every orchestrator pass");
+    expect(sourceRuntimeSyncIntervalLabel(3600)).toBe("Hourly");
+    expect(sourceRuntimeSyncIntervalLabel(7200)).toBe("Every 2 hours");
+    expect(sourceRuntimeSyncIntervalLabel(600)).toBe("Every 10 minutes");
+  });
+
+  it("detects paused connections and explains lease conflicts", () => {
+    expect(connectionPaused({ enabled_state: "disabled" })).toBe(true);
+    expect(connectionPaused({ enabled_state: "enabled" })).toBe(false);
+    expect(connectionPaused({})).toBe(false);
+    expect(sourceRuntimeLifecycleErrorMessage("Cerebro request failed (409) for /source-runtimes/a")).toContain("A sync is running");
+    expect(sourceRuntimeLifecycleErrorMessage("Cerebro request failed (403) for /source-runtimes/a")).toBe("Cerebro request failed (403) for /source-runtimes/a");
   });
 });

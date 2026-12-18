@@ -366,6 +366,52 @@ const connectors = [
   },
 ];
 
+type RuntimeLifecycleFixtureState = { enabled: boolean; syncIntervalSeconds: number; deleted: boolean };
+
+// Fixture mode keeps lifecycle edits in memory so pause, schedule, and delete
+// can be exercised end to end in the console without a backend.
+const runtimeLifecycleFixtureState = new Map<string, RuntimeLifecycleFixtureState>();
+
+const runtimeLifecycleFixture = (runtimeID: string): RuntimeLifecycleFixtureState =>
+  runtimeLifecycleFixtureState.get(runtimeID) ?? { enabled: true, syncIntervalSeconds: 0, deleted: false };
+
+const sourceRuntimeLifecycleFixtureResponse = (method: string, path: string, body?: string) => {
+  const syncMatch = /^source-runtimes\/([^/]+)\/sync$/.exec(path);
+  const itemMatch = /^source-runtimes\/([^/]+)$/.exec(path);
+  const runtimeID = safeDecode((syncMatch ?? itemMatch)?.[1] ?? "");
+  const runtime = connectors.find((item) => item.runtime_id === runtimeID);
+  if (!syncMatch && !itemMatch) return null;
+  const state = runtimeLifecycleFixture(runtimeID);
+  if (!runtime || state.deleted) return jsonFixture({ error: "source runtime not found" }, 404);
+  if (syncMatch && method === "POST") {
+    return jsonFixture({ runtime: { id: runtimeID, source_id: runtime.source_id }, pages: state.enabled ? 1 : 0, generated_at: generatedAt });
+  }
+  if (itemMatch && method === "DELETE") {
+    runtimeLifecycleFixtureState.set(runtimeID, { ...state, deleted: true });
+    return jsonFixture({ runtime_id: runtimeID, deleted: true, credentials_revoked: 1, findings_resolved: 0 });
+  }
+  if (itemMatch && method === "PATCH") {
+    let update: { enabled?: unknown; sync_interval_seconds?: unknown } = {};
+    try {
+      update = body ? JSON.parse(body) as typeof update : {};
+    } catch {
+      return jsonFixture({ error: "Malformed JSON request body." }, 400);
+    }
+    const next = { ...state };
+    if (typeof update.enabled === "boolean") next.enabled = update.enabled;
+    if (typeof update.sync_interval_seconds === "number") {
+      const seconds = update.sync_interval_seconds;
+      if (seconds !== 0 && (seconds < 300 || seconds > 604800)) {
+        return jsonFixture({ error: "sync_interval_seconds must be 0 or between 300 and 604800" }, 400);
+      }
+      next.syncIntervalSeconds = seconds;
+    }
+    runtimeLifecycleFixtureState.set(runtimeID, next);
+    return jsonFixture({ runtime: { id: runtimeID, source_id: runtime.source_id } });
+  }
+  return null;
+};
+
 const credentialStoresFixture = (params?: URLSearchParams) => {
   const requestedTenantID = params?.get("tenant_id")?.trim() || tenantID;
   const stores = [
@@ -1792,7 +1838,59 @@ const vulnerabilitySummaryFixture = () => ({
   profiles_needing_attention: 1,
 });
 
-const vulnerabilityProfileFixtures = () => [
+type ProfileLifecycleFixtureState = { enabled?: boolean; pullIntervalSeconds?: number; deleted?: boolean };
+
+const profileLifecycleFixtureState = new Map<string, ProfileLifecycleFixtureState>();
+
+const vulnerabilityProfileFixtures = () => vulnerabilityProfileBaseFixtures()
+  .filter((profile) => !profileLifecycleFixtureState.get(profile.id)?.deleted)
+  .map((profile) => {
+    const state = profileLifecycleFixtureState.get(profile.id);
+    if (!state) return profile;
+    return {
+      ...profile,
+      enabled: state.enabled ?? profile.enabled,
+      pull_interval_seconds: profile.pull_kind ? state.pullIntervalSeconds ?? profile.pull_interval_seconds : undefined,
+    };
+  });
+
+const vulnerabilityProfileLifecycleFixtureResponse = (method: string, path: string, body?: string) => {
+  const match = /^vulnerabilities\/profiles\/([^/]+)(\/sync)?$/.exec(path);
+  if (!match) return null;
+  const profileID = safeDecode(match[1]);
+  const profile = vulnerabilityProfileFixtures().find((item) => item.id === profileID);
+  if (!profile) return jsonFixture({ error: "vulnerability profile not found" }, 404);
+  const state = profileLifecycleFixtureState.get(profileID) ?? {};
+  if (match[2] && method === "POST") {
+    return jsonFixture({ profile_id: profileID, status: "queued", queued_at: generatedAt, pages: 0 });
+  }
+  if (match[2]) return null;
+  if (method === "DELETE") {
+    profileLifecycleFixtureState.set(profileID, { ...state, deleted: true });
+    return jsonFixture({ deleted: true, profile_id: profileID });
+  }
+  if (method === "PATCH") {
+    let update: { enabled?: unknown; pull?: { interval_seconds?: unknown } } = {};
+    try {
+      update = body ? JSON.parse(body) as typeof update : {};
+    } catch {
+      return jsonFixture({ error: "Malformed JSON request body." }, 400);
+    }
+    const next = { ...state };
+    if (typeof update.enabled === "boolean") next.enabled = update.enabled;
+    const interval = update.pull?.interval_seconds;
+    if (typeof interval === "number") {
+      if (!profile.pull_kind) return jsonFixture({ error: "unknown pull kind \"\"" }, 400);
+      if (interval < 300 || interval > 604800) return jsonFixture({ error: "pull interval must be between 5m0s and 168h0m0s" }, 400);
+      next.pullIntervalSeconds = interval;
+    }
+    profileLifecycleFixtureState.set(profileID, next);
+    return jsonFixture({ ...profile, enabled: next.enabled ?? profile.enabled, pull_interval_seconds: next.pullIntervalSeconds ?? profile.pull_interval_seconds });
+  }
+  return null;
+};
+
+const vulnerabilityProfileBaseFixtures = () => [
   {
     tenant_id: "writer",
     id: "strix",
@@ -3626,7 +3724,22 @@ const programReadinessFixture = () => ({
   generated_at: generatedAt,
 });
 
-const connectorLibraryFixture = () => ({
+const connectorLibraryFixture = () => {
+  const library = connectorLibraryBaseFixture();
+  return {
+    ...library,
+    connectors: library.connectors.map((entry) => {
+      const runtime = connectors.find((item) => item.source_id === entry.source_id);
+      if (!runtime) return entry;
+      const state = runtimeLifecycleFixture(runtime.runtime_id);
+      if (state.deleted) return { ...entry, status: "available", configured_runtimes: 0, healthy_runtimes: 0, needs_attention_runtimes: 0 };
+      if (!state.enabled) return { ...entry, status: "paused", healthy_runtimes: 0, needs_attention_runtimes: 0, paused_runtimes: 1 };
+      return entry;
+    }),
+  };
+};
+
+const connectorLibraryBaseFixture = () => ({
   connectors: [
     {
       source_id: "okta",
@@ -3763,17 +3876,34 @@ const connectorDetailFixture = (sourceID: string) => {
   const library = connectorLibraryFixture();
   const connector = library.connectors.find((item) => item.source_id === sourceID) ?? library.connectors[0];
   const connection = connectors.find((item) => item.source_id === connector.source_id) ?? connectors[0];
+  const lifecycle = runtimeLifecycleFixture(connection.runtime_id);
+  const scheduledAt = lifecycle.syncIntervalSeconds > 0
+    ? new Date(Date.parse(connection.last_synced_at) + lifecycle.syncIntervalSeconds * 1000).toISOString()
+    : undefined;
+  if (lifecycle.deleted) {
+    return {
+      generated_at: generatedAt,
+      tenant_id: tenantID,
+      connector,
+      summary: { status: "not_configured", status_reason: "No connections are configured.", total_connections: 0, healthy_connections: 0, needs_attention: 0 },
+      connections: [],
+      activity: [],
+      diagnostic_timeline: [],
+    };
+  }
+  const paused = !lifecycle.enabled;
   return {
     generated_at: generatedAt,
     tenant_id: tenantID,
     connector,
     summary: {
-      status: connection.status,
-      status_reason: connection.status === "healthy" ? "Runtime is healthy." : "Runtime needs refresh.",
-      top_issue: connection.status === "healthy" ? undefined : "Checkpoint lag exceeds the freshness target.",
+      status: paused ? "paused" : connection.status,
+      paused_connections: paused ? 1 : 0,
+      status_reason: paused ? "Every connection is paused." : connection.status === "healthy" ? "Runtime is healthy." : "Runtime needs refresh.",
+      top_issue: paused || connection.status === "healthy" ? undefined : "Checkpoint lag exceeds the freshness target.",
       total_connections: 1,
-      healthy_connections: connection.status === "healthy" ? 1 : 0,
-      needs_attention: connection.status === "healthy" ? 0 : 1,
+      healthy_connections: !paused && connection.status === "healthy" ? 1 : 0,
+      needs_attention: paused || connection.status === "healthy" ? 0 : 1,
       last_activity_at: connection.last_synced_at,
       sync_frequency_seconds: 3600,
       resource_types: connector.emitted_kinds?.length ?? 0,
@@ -3796,7 +3926,10 @@ const connectorDetailFixture = (sourceID: string) => {
       links_projected: 31,
       cursor_pending: connection.status !== "healthy",
       checkpoint_cursor_present: true,
-      next_action: connection.status === "healthy" ? "Continue monitoring" : "Run a refresh in the source runtime.",
+      next_action: paused ? "resume_connection" : connection.status === "healthy" ? "Continue monitoring" : "Run a refresh in the source runtime.",
+      enabled_state: paused ? "disabled" : "enabled",
+      sync_interval_seconds: lifecycle.syncIntervalSeconds || undefined,
+      next_scheduled_sync_at: paused ? undefined : scheduledAt,
     }],
     activity: [
       { id: `${connector.source_id}-activity-1`, runtime_id: connection.runtime_id, source_id: connector.source_id, tenant_id: tenantID, type: "sync", status: connection.status === "healthy" ? "success" : "needs_refresh", title: "Fixture sync completed", description: "Local fixture activity.", occurred_at: connection.last_synced_at, duration_seconds: 42, records_accepted: 128, records_rejected: connection.status === "healthy" ? 0 : 2, entities_projected: 24, links_projected: 31 },
@@ -5012,6 +5145,9 @@ export const cerebroFixtureResponseFor = ({
         generated_at: generatedAt,
       });
     }
+    const lifecycleFixture = sourceRuntimeLifecycleFixtureResponse(normalizedMethod, normalizedPath, body)
+      ?? vulnerabilityProfileLifecycleFixtureResponse(normalizedMethod, normalizedPath, body);
+    if (lifecycleFixture) return lifecycleFixture;
     return writeFixture(normalizedPath, body);
   }
 

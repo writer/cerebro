@@ -196,8 +196,14 @@ import (
 // Normalization, format detection, mapping inference, pulling, and storage
 // stay in internal/vulnpipeline, internal/sourcehttp/vulnerabilities,
 // internal/sourcehttp/vulnfetch, and the VulnerabilityPipelineStore port, as
-// documented in docs/engineering/vulnerability-pipeline.md.
-const bootstrapProductionGoLineBudget = 30030
+// documented in docs/engineering/vulnerability-pipeline.md. Source runtime
+// lifecycle controls add thin PATCH/DELETE handlers, route and scope
+// registration, and paused-state response mapping on connector catalog and
+// health views; lifecycle validation and storage stay in internal/sourceruntime
+// and the SourceRuntimeLifecycleStore port, the retire workflow lives in
+// internal/sourceretire, and catalog status rules live in
+// internal/sourcecertification.
+const bootstrapProductionGoLineBudget = 30136
 
 type bootstrapFileLineCount struct {
 	path  string

@@ -41,6 +41,7 @@ import {
   connectorCapabilities,
   connectorCapabilityLabel,
   connectorHealthyTotal,
+  connectorPausedTotal,
   connectorPath,
   connectorResourceTypeStats,
   connectorResourceTypes,
@@ -101,6 +102,7 @@ const statusPill: Record<SourceReadiness, { label: string; className: string; do
   healthy: { label: "Healthy", className: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-200 dark:ring-emerald-500/25", dot: "bg-emerald-500" },
   needs_refresh: { label: "Stale", className: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/25", dot: "bg-amber-500" },
   not_configured: { label: "Not connected", className: "bg-[var(--surface-muted)] text-[var(--text-muted)] ring-[color:var(--border)]", dot: "bg-zinc-400" },
+  paused: { label: "Paused", className: "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-500/15 dark:text-slate-200 dark:ring-slate-500/25", dot: "bg-slate-400" },
   poor: { label: "Degraded", className: "bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-500/10 dark:text-orange-200 dark:ring-orange-500/25", dot: "bg-orange-500" },
 };
 
@@ -122,8 +124,11 @@ function isListed(card: ConnectorCard) {
 
 function needsAttention(card: ConnectorCard, credential?: SourceCredentialHealth) {
   if (!isConnected(card)) return false;
-  const status = compactConnectorStatus(card);
-  return (status !== "healthy" && status !== "not_configured") || (credential !== undefined && credential.state !== "ok");
+  return connectorRuntimeProblem(compactConnectorStatus(card)) || (credential !== undefined && credential.state !== "ok");
+}
+
+function connectorRuntimeProblem(status: SourceReadiness) {
+  return status !== "healthy" && status !== "not_configured" && status !== "paused";
 }
 
 function tabMatches(tab: IntegrationTab, tile: IntegrationTileModel) {
@@ -183,7 +188,7 @@ type IntegrationTileModel = {
   searchText: string;
 };
 
-const readinessSeverity: Record<SourceReadiness, number> = { not_configured: 0, healthy: 1, needs_refresh: 2, poor: 3, bad: 4 };
+const readinessSeverity: Record<SourceReadiness, number> = { not_configured: 0, paused: 1, healthy: 2, needs_refresh: 3, poor: 4, bad: 5 };
 
 function latestTimestamp(...values: Array<string | undefined>) {
   return values.filter((value): value is string => Boolean(value)).sort().at(-1);
@@ -201,7 +206,7 @@ function connectorTileModel(
   const feedConnected = feeds.length > 0;
   const connected = connectorConnected || feedConnected;
   const credentialProblem = credential !== undefined && credential.state !== "ok";
-  const runtimeProblem = connectorConnected && connectorStatus !== "healthy";
+  const runtimeProblem = connectorConnected && connectorRuntimeProblem(connectorStatus);
   const feedProblem = feedHealth.attention > 0;
 
   const effectiveConnectorStatus: SourceReadiness = connectorConnected ? connectorStatus : "not_configured";
@@ -210,11 +215,17 @@ function connectorTileModel(
   const statusLabel = feedWorse ? feedHealth.label : undefined;
 
   const total = connectorRuntimeTotal(card) + feedHealth.total;
-  const healthy = connectorHealthyTotal(card) + feedHealth.healthy;
+  const paused = connectorPausedTotal(card) + feedHealth.paused;
+  const healthy = Math.min(connectorHealthyTotal(card) + feedHealth.healthy, total - paused);
   const lastActivity = latestTimestamp(card.coverage?.latest_activity_at, feedHealth.lastDeliveryAt);
   const stats: TileStat[] = connected
     ? [
-        { label: "Connections", value: `${healthy}/${total} healthy`, attention: healthy < total },
+        {
+          label: "Connections",
+          value: total > 0 && total === paused ? `${paused} paused` : `${healthy}/${total - paused} healthy`,
+          detail: paused > 0 && total > paused ? `${paused} paused` : undefined,
+          attention: healthy < total - paused,
+        },
         { label: "Last sync", value: lastActivity ? shortDate(lastActivity) : "Never", attention: !lastActivity },
         credential
           ? {

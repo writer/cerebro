@@ -14,6 +14,7 @@ import {
   Layers3,
   ListChecks,
   Network,
+  PauseCircle,
   RefreshCw,
   Search,
   Settings2,
@@ -32,13 +33,15 @@ import VulnerabilityIntegrationDetail, {
   VulnerabilityFeedsPanel,
   VulnerabilityFeedsSummaryPanel,
 } from "@/components/vulnerabilities/VulnerabilityIntegrationDetail";
-import { useApiKey } from "@/components/providers";
+import { ConnectionActions, ConnectionSchedule, useConnectionLifecycle } from "@/components/connectors/ConnectionLifecycleControls";
+import { useApiKey, useCurrentUser } from "@/components/providers";
 import { Badge, EmptyBlock, ErrorBlock, LoadingBlock, Panel, ResultLimitNotice } from "@/components/grc/Primitives";
 import { withQuery } from "@/lib/cerebro-data";
 import { useDebouncedValue, useGRCQuery } from "@/lib/grc-client";
 import { GRC_DETAIL_LIMIT, grcBoundedRows } from "@/lib/grc-list";
 import { displayDate, humanize } from "@/lib/grc";
 import { formatDuration } from "@/lib/connector-runtime";
+import { userHasAuthorizationPermission } from "@/lib/rbac";
 import {
   connectorCapabilityLabel,
   connectorCapabilities,
@@ -58,6 +61,7 @@ import type {
   ConnectorScopePolicy,
 } from "@/lib/connectors";
 import {
+  connectionPaused,
   connectorAccessStatusLabel,
   connectorCatalogStatusLabel,
   connectorDefinitionOriginLabel,
@@ -153,6 +157,8 @@ function connectorStatusTone(status?: string) {
       return "text-amber-700 dark:text-amber-200";
     case "poor":
       return "text-orange-700 dark:text-orange-200";
+    case "paused":
+      return "text-slate-600 dark:text-slate-300";
     default:
       return "text-[var(--text-secondary)]";
   }
@@ -160,6 +166,7 @@ function connectorStatusTone(status?: string) {
 
 function StatusIcon({ status }: { status?: string }) {
   if (status === "healthy") return <CheckCircle2 className="h-4 w-4 text-emerald-500" />;
+  if (status === "paused") return <PauseCircle className="h-4 w-4 text-slate-400" />;
   if (status === "bad") return <TriangleAlert className="h-4 w-4 text-red-500" />;
   if (status === "needs_refresh" || status === "poor") return <RefreshCw className="h-4 w-4 text-amber-500" />;
   return <Settings2 className="h-4 w-4 text-[var(--text-muted)]" />;
@@ -186,7 +193,7 @@ function OperationsSummary({
       <SummaryTile
         label="Connections"
         value={summary.total_connections ?? 0}
-        detail={`${summary.healthy_connections ?? 0} healthy`}
+        detail={`${summary.healthy_connections ?? 0} healthy${summary.paused_connections ? `, ${summary.paused_connections} paused` : ""}`}
         icon={<ListChecks className="h-3.5 w-3.5" />}
       />
       <SummaryTile
@@ -215,6 +222,17 @@ function AttentionNotice({ summary, setupAllowed, onSetup }: { summary: Connecto
   if (summary.status === "healthy") {
     return null;
   }
+  if (summary.status === "paused") {
+    return (
+      <div className="flex items-center gap-2.5 rounded-lg border border-[color:var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-[13px] text-[var(--text-secondary)]" role="status">
+        <PauseCircle className="h-4 w-4 shrink-0 text-slate-400" />
+        <div>
+          <div className="font-semibold text-[var(--text-primary)]">Every connection is paused</div>
+          <div className="text-[12px] leading-5">Scheduled syncs skip paused connections. Resume one from the Connections tab.</div>
+        </div>
+      </div>
+    );
+  }
   const title = summary.status === "not_configured" ? "This connector is not configured yet" : "This connector needs attention";
   const detail = summary.top_issue || summary.status_reason || "Review setup, sync freshness, or graph readiness.";
   return (
@@ -235,50 +253,84 @@ function AttentionNotice({ summary, setupAllowed, onSetup }: { summary: Connecto
   );
 }
 
-function ConnectionsTable({ connections, activeRuntimeID = "" }: { connections: ConnectorConnectionSummary[]; activeRuntimeID?: string }) {
-  if (connections.length === 0) return <EmptyBlock label="No connections match these filters." />;
+function ConnectionsTable({
+  connections,
+  activeRuntimeID = "",
+  canWrite,
+  onChanged,
+}: {
+  connections: ConnectorConnectionSummary[];
+  activeRuntimeID?: string;
+  canWrite: boolean;
+  onChanged: () => void;
+}) {
+  const lifecycle = useConnectionLifecycle(onChanged);
   return (
-    <div className="overflow-x-auto rounded-lg border border-[color:var(--border)] bg-[var(--surface)]">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Connection</th>
-            <th>Status</th>
-            <th>Graph</th>
-            <th>Records</th>
-            <th>Projected</th>
-            <th>Collected resources</th>
-            <th>Last Activity</th>
-            <th>Next Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {connections.map((connection) => (
-            <tr key={connection.runtime_id} className={activeRuntimeID === connection.runtime_id ? "bg-[var(--surface-hover)]" : undefined}>
-              <td>
-                <div className="font-medium text-[var(--text-primary)]">{connection.family || "Default resource type"}</div>
-                <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">{connection.runtime_id}</div>
-              </td>
-              <td><Badge value={connection.status || "unknown"} /></td>
-              <td><Badge value={connection.graph_status || "not_observed"} /></td>
-              <td>
-                <div>{connection.records_accepted ?? 0} accepted</div>
-                <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{connection.records_rejected ?? 0} rejected</div>
-              </td>
-              <td>
-                <div>{connection.entities_projected ?? 0} entities</div>
-                <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{connection.links_projected ?? 0} links</div>
-              </td>
-              <td><Badge value={scopePolicyExclusionCount(connection.scope_policy) > 0 ? `${scopePolicyExclusionCount(connection.scope_policy)} excluded` : "all collected"} /></td>
-              <td>
-                <div>{displayDate(connection.last_activity_at)}</div>
-                <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{formatDuration(connection.watermark_lag_seconds)} lag</div>
-              </td>
-              <td>{humanize(connection.next_action || "inspect")}</td>
+    <div className="space-y-2">
+      {lifecycle.notice && <div className="text-[12px] text-[var(--text-secondary)]" role="status">{lifecycle.notice}</div>}
+      {lifecycle.error && <div className="text-[12px] text-red-600 dark:text-red-300" role="alert">{lifecycle.error}</div>}
+      {connections.length === 0 ? <EmptyBlock label="No connections match these filters." /> : <div className="overflow-x-auto rounded-lg border border-[color:var(--border)] bg-[var(--surface)]">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Connection</th>
+              <th>Status</th>
+              <th>Graph</th>
+              <th>Records</th>
+              <th>Projected</th>
+              <th>Collected resources</th>
+              <th>Last Activity</th>
+              <th>Next Action</th>
+              <th>{canWrite ? "Schedule and controls" : "Schedule"}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {connections.map((connection) => (
+              <tr key={connection.runtime_id} data-connection={connection.runtime_id} className={activeRuntimeID === connection.runtime_id ? "bg-[var(--surface-hover)]" : undefined}>
+                <td>
+                  <div className="font-medium text-[var(--text-primary)]">{connection.family || "Default resource type"}</div>
+                  <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">{connection.runtime_id}</div>
+                </td>
+                <td><Badge value={connectionPaused(connection) ? "paused" : connection.status || "unknown"} /></td>
+                <td><Badge value={connection.graph_status || "not_observed"} /></td>
+                <td>
+                  <div>{connection.records_accepted ?? 0} accepted</div>
+                  <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{connection.records_rejected ?? 0} rejected</div>
+                </td>
+                <td>
+                  <div>{connection.entities_projected ?? 0} entities</div>
+                  <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{connection.links_projected ?? 0} links</div>
+                </td>
+                <td><Badge value={scopePolicyExclusionCount(connection.scope_policy) > 0 ? `${scopePolicyExclusionCount(connection.scope_policy)} excluded` : "all collected"} /></td>
+                <td>
+                  <div>{displayDate(connection.last_activity_at)}</div>
+                  <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{formatDuration(connection.watermark_lag_seconds)} lag</div>
+                </td>
+                <td>{humanize(connection.next_action || "inspect")}</td>
+                <td>
+                  <ConnectionSchedule
+                    connection={connection}
+                    canWrite={canWrite}
+                    saving={lifecycle.saving}
+                    onChange={(seconds) => void lifecycle.setSchedule(connection, seconds)}
+                  />
+                  {canWrite && (
+                    <div className="mt-2">
+                      <ConnectionActions
+                        connection={connection}
+                        saving={lifecycle.saving}
+                        onPause={(enabled) => void lifecycle.setEnabled(connection, enabled)}
+                        onSync={() => void lifecycle.syncNow(connection)}
+                        onDelete={() => void lifecycle.retire(connection)}
+                      />
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>}
     </div>
   );
 }
@@ -688,6 +740,8 @@ function ConnectorDetailView({ setupOnly = false }: { setupOnly?: boolean }) {
   const params = useParams<{ sourceID: string }>();
   const searchParams = useSearchParams();
   const { apiKey } = useApiKey();
+  const { user } = useCurrentUser();
+  const canWriteRuntimes = userHasAuthorizationPermission(user, "source-runtimes:write");
   const sourceID = useMemo(() => decodeURIComponent(params.sourceID ?? ""), [params.sourceID]);
   const runtimeID = searchParams.get("runtime_id") ?? "";
   const framework = searchParams.get("framework") ?? "";
@@ -1036,7 +1090,12 @@ function ConnectorDetailView({ setupOnly = false }: { setupOnly?: boolean }) {
         <div className="space-y-4">
           <Panel title="Connections" action={<span className="text-[12px] text-[var(--text-muted)]">{connections.length} shown</span>}>
             <ResultLimitNotice className="mb-3" loaded={connections.length} meta={boundedConnectionRows.meta} limit={GRC_DETAIL_LIMIT} noun="connections" />
-            <ConnectionsTable connections={connections} activeRuntimeID={runtimeID} />
+            <ConnectionsTable
+              connections={connections}
+              activeRuntimeID={runtimeID}
+              canWrite={canWriteRuntimes}
+              onChanged={() => void reloadConnector()}
+            />
           </Panel>
           {vulnIntegration && (
             <VulnerabilityFeedsPanel

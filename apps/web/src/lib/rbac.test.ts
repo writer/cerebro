@@ -100,6 +100,9 @@ describe("Cerebro proxy route permissions", () => {
     expect(permissionForCerebroProxyRequest("POST", "connector-definitions/github/promote")).toBe("connector-definitions:write");
     expect(permissionForCerebroProxyRequest("POST", "source-runtimes/runtime-1/sync")).toBe("source-runtimes:write");
     expect(permissionForCerebroProxyRequest("PUT", "source-runtimes/runtime-1")).toBe("source-runtimes:write");
+    expect(permissionForCerebroProxyRequest("PATCH", "source-runtimes/runtime-1")).toBe("source-runtimes:write");
+    expect(permissionForCerebroProxyRequest("DELETE", "source-runtimes/runtime-1")).toBe("source-runtimes:write");
+    expect(permissionForCerebroProxyRequest("DELETE", "source-runtimes/runtime-1/claims")).toBe("cerebro:write");
     expect(permissionForCerebroProxyRequest("POST", "platform/jobs/job-1/cancel")).toBe("jobs:write");
     expect(permissionForCerebroProxyRequest("POST", "platform/workflow/replay")).toBe("workflow:replay");
   });

@@ -114,6 +114,7 @@ type sourceRuntimeHealthSummary struct {
 	Stale                      int    `json:"stale"`
 	Failing                    int    `json:"failing"`
 	Unknown                    int    `json:"unknown"`
+	Disabled                   int    `json:"disabled"`
 	CursorPending              int    `json:"cursor_pending"`
 	GraphCurrent               int    `json:"graph_current"`
 	GraphBehind                int    `json:"graph_behind"`
@@ -506,9 +507,11 @@ func runtimeFreshnessSummaries(records []runtimeFreshnessRecord) []runtimeFreshn
 			bySource[sourceID] = summary
 		}
 		summary.Total++
-		if record.FreshnessState == "healthy" {
+		switch record.FreshnessState {
+		case "healthy":
 			summary.Healthy++
-		} else {
+		case "disabled":
+		default:
 			summary.NeedsAttention++
 		}
 		switch record.FreshnessState {
@@ -558,7 +561,13 @@ func sourceRuntimeHealthSummaries(records []sourceRuntimeHealthRecord) []sourceR
 			bySource[sourceID] = summary
 		}
 		summary.Total++
-		switch strings.ToLower(strings.TrimSpace(record.Status)) {
+		status := strings.ToLower(strings.TrimSpace(record.Status))
+		if strings.TrimSpace(record.EnabledState) == "disabled" {
+			status = "disabled"
+		}
+		switch status {
+		case "disabled":
+			summary.Disabled++
 		case "healthy":
 			summary.Healthy++
 		case "stale":
@@ -683,15 +692,7 @@ func runtimeConfigInt64(runtime *cerebrov1.SourceRuntime, key string) int64 {
 }
 
 func runtimeEnabledState(runtime *cerebrov1.SourceRuntime) string {
-	if runtime == nil {
-		return "unknown"
-	}
-	switch strings.ToLower(strings.TrimSpace(runtime.GetConfig()["enabled"])) {
-	case "false", "0", "disabled":
-		return "disabled"
-	default:
-		return "enabled"
-	}
+	return sourcehealth.RuntimeEnabledState(runtime)
 }
 
 func runtimeHealthStatus(runtime *cerebrov1.SourceRuntime, now time.Time) string {

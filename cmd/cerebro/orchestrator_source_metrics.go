@@ -10,6 +10,8 @@ import (
 const (
 	orchestratorSyncSkipBackoff          = "backoff"
 	orchestratorSyncSkipLeaseNotAcquired = "lease_not_acquired"
+	orchestratorSyncSkipDisabled         = "disabled"
+	orchestratorSyncSkipNotDue           = "not_due"
 	orchestratorSyncFailureLeaseError    = "lease_error"
 )
 

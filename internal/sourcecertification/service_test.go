@@ -151,3 +151,23 @@ func certifiedInput(sourceID string, now time.Time, sandbox bool) Input {
 		Now:           now,
 	}
 }
+
+func TestRuntimeCountsSeparatesDisabledRuntimes(t *testing.T) {
+	counts := RuntimeCounts([]*cerebrov1.SourceRuntime{
+		{SourceId: "github", Config: map[string]string{"__cerebro_runtime_status": "completed"}},
+		{SourceId: "github", Config: map[string]string{"__cerebro_runtime_status": "failed"}},
+		{SourceId: "github", Config: map[string]string{"__cerebro_runtime_status": "completed", "enabled": "false"}},
+		{SourceId: "okta", Config: map[string]string{"enabled": "false"}},
+	})
+	github := counts["github"]
+	if github.Total != 3 || github.Healthy != 1 || github.Disabled != 1 {
+		t.Fatalf("github counts = %+v, want total 3 healthy 1 disabled 1", github)
+	}
+	if github.Active() != 2 || github.NeedsAttention() != 1 {
+		t.Fatalf("github active/attention = %d/%d, want 2/1", github.Active(), github.NeedsAttention())
+	}
+	okta := counts["okta"]
+	if okta.Total != 1 || okta.Disabled != 1 || okta.Healthy != 0 || okta.NeedsAttention() != 0 {
+		t.Fatalf("okta counts = %+v, want one disabled runtime needing no attention", okta)
+	}
+}

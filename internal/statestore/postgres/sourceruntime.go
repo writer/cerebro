@@ -96,11 +96,25 @@ func putSourceRuntime(ctx context.Context, executor sourceRuntimeExecutor, runti
 	if err != nil {
 		return fmt.Errorf("marshal source runtime: %w", err)
 	}
+	// Stored lifecycle keys win over the incoming row so a sync that loaded the
+	// runtime before an operator paused or rescheduled it cannot undo that
+	// change when it commits. Lifecycle changes go through
+	// UpdateSourceRuntimeLifecycle.
 	if _, err := executor.ExecContext(ctx, `
 INSERT INTO source_runtimes (id, runtime_json)
 VALUES ($1, $2::jsonb)
 ON CONFLICT (id)
-DO UPDATE SET runtime_json = EXCLUDED.runtime_json, updated_at = NOW()`, id, string(payload)); err != nil {
+DO UPDATE SET runtime_json = jsonb_set(
+    EXCLUDED.runtime_json,
+    '{config}',
+    COALESCE(EXCLUDED.runtime_json->'config', '{}'::jsonb) || COALESCE((
+      SELECT jsonb_object_agg(stored.key, stored.value)
+      FROM jsonb_each(COALESCE(source_runtimes.runtime_json->'config', '{}'::jsonb)) AS stored
+      WHERE stored.key = ANY($3::text[])
+    ), '{}'::jsonb),
+    true
+  ),
+  updated_at = NOW()`, id, string(payload), sourceRuntimeLifecycleKeys()); err != nil {
 		return fmt.Errorf("upsert source runtime %q: %w", id, err)
 	}
 	return nil

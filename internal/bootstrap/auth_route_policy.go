@@ -233,6 +233,8 @@ var httpAuthRoutePolicies = []httpAuthRoutePolicy{
 	{Method: http.MethodPost, Exact: "/platform/runtime-response/actions", Scope: scopeRuntimeResponseWrite, Static: true},
 	{Method: http.MethodPost, Prefix: "/platform/runtime-response/blocklist/", Suffix: "/revoke", Scope: scopeRuntimeResponseWrite},
 	{Method: http.MethodPut, Prefix: "/source-runtimes/", Scope: scopeSourceRuntimesWrite, Static: true},
+	{Method: http.MethodPatch, Prefix: "/source-runtimes/", Scope: scopeSourceRuntimesWrite, Static: true},
+	{Method: http.MethodDelete, Prefix: "/source-runtimes/", Scope: scopeSourceRuntimesWrite, Static: true},
 	{Method: http.MethodPost, Prefix: "/source-runtimes/", Suffix: "/sync", Scope: scopeSourceRuntimesWrite, Static: true},
 	{Method: http.MethodPost, Prefix: "/source-runtimes/", Suffix: "/graph-ingest-runs", Scope: scopeSourceRuntimesWrite, Static: true},
 	{Method: http.MethodPost, Prefix: "/source-runtimes/", Suffix: "/claims", Scope: scopeSourceRuntimesWrite, Static: true},
