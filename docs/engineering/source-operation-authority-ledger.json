@@ -57,19 +57,19 @@
         "role": "durable_put_entrypoint",
         "path": "internal/sourceruntime/service.go",
         "symbol": "Service.Put",
-        "digest_sha256": "4437e2da861d1c23e3811a76bc7c9b572376938362b80732e5d5e8bea402d3e7"
+        "digest_sha256": "9c4a49d0dfc09f399ed997d0fed13c140c78098e4a309291d307ba5bb5ed9568"
       },
       {
         "role": "durable_put_runtimes_entrypoint",
         "path": "internal/sourceruntime/service.go",
         "symbol": "Service.PutRuntimes",
-        "digest_sha256": "c9ce7ccefb51d25614776a9f4c40a0984ead3a8ef3636faec31032b0b68dd9ab"
+        "digest_sha256": "45e1ca28fb157492a1f67bb0707aefdec6ed3aa149f524e91282e6d49f086fcd"
       },
       {
         "role": "durable_runtime_creation",
         "path": "internal/sourceruntime/service.go",
         "symbol": "Service.preparePutRuntime",
-        "digest_sha256": "7a4ebcd2a59202f97cf20bfbe9297b42b896d1aeca2b630c07aea796cdc49e69"
+        "digest_sha256": "98a0c0fa004b1013a9b81f50e74e530886260c4862ae5339e6764299fb68ffbe"
       },
       {
         "role": "durable_sync_entrypoint",

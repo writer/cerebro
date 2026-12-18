@@ -4,7 +4,7 @@ export type ConnectorCatalogEntry = {
   display_name?: string;
   description?: string;
   emitted_kinds?: string[];
-  status?: "available" | "connected" | "degraded" | "needs_attention" | string;
+  status?: "available" | "connected" | "degraded" | "needs_attention" | "paused" | string;
   catalog_status?: ConnectorCatalogStatus | string;
   classifier_output?: string;
   auth_model?: string;
@@ -16,6 +16,7 @@ export type ConnectorCatalogEntry = {
   configured_runtimes?: number;
   healthy_runtimes?: number;
   needs_attention_runtimes?: number;
+  paused_runtimes?: number;
   connection_methods?: ConnectorConnectionMethodInput[];
   scope_options?: ConnectorScopeOption[];
   catalog_schema_version?: string;
@@ -184,11 +185,12 @@ export type ConnectorCatalogResourceFamily = {
 };
 
 export type ConnectorOperationsSummary = {
-  status: "not_configured" | "healthy" | "needs_refresh" | "poor" | "bad" | string;
+  status: "not_configured" | "healthy" | "needs_refresh" | "poor" | "bad" | "paused" | string;
   status_reason?: string;
   top_issue?: string;
   total_connections?: number;
   healthy_connections?: number;
+  paused_connections?: number;
   needs_attention?: number;
   last_activity_at?: string;
   sync_frequency_seconds?: number;
@@ -215,6 +217,9 @@ export type ConnectorConnectionSummary = {
   checkpoint_cursor_present?: boolean;
   next_action?: string;
   scope_policy?: ConnectorScopePolicy;
+  enabled_state?: "enabled" | "disabled" | string;
+  sync_interval_seconds?: number;
+  next_scheduled_sync_at?: string;
 };
 
 export type ConnectorActivity = {
@@ -2038,6 +2043,46 @@ export const sourceRuntimeSyncPath = (runtimeID: string, pageLimit = 1) => {
   const queryString = query.toString();
   return `/source-runtimes/${encodeURIComponent(runtimeID)}/sync${queryString ? `?${queryString}` : ""}`;
 };
+
+export const sourceRuntimePath = (runtimeID: string) => `/source-runtimes/${encodeURIComponent(runtimeID)}`;
+
+export type SourceRuntimeLifecycleUpdate = {
+  enabled?: boolean;
+  sync_interval_seconds?: number;
+};
+
+export type SourceRuntimeRetireResult = {
+  runtime_id: string;
+  deleted: boolean;
+  credentials_revoked?: number;
+  findings_resolved?: number;
+};
+
+// 0 clears the per-connection schedule so the connection syncs on every
+// orchestrator pass. The server accepts 5 minutes to 7 days otherwise.
+export const sourceRuntimeSyncIntervalOptions: Array<{ value: number; label: string }> = [
+  { value: 0, label: "Every orchestrator pass" },
+  { value: 900, label: "Every 15 minutes" },
+  { value: 3600, label: "Hourly" },
+  { value: 21600, label: "Every 6 hours" },
+  { value: 86400, label: "Daily" },
+  { value: 604800, label: "Weekly" },
+];
+
+export const sourceRuntimeSyncIntervalLabel = (seconds?: number) => {
+  if (!seconds || seconds <= 0) return sourceRuntimeSyncIntervalOptions[0].label;
+  const option = sourceRuntimeSyncIntervalOptions.find((item) => item.value === seconds);
+  if (option) return option.label;
+  if (seconds % 3600 === 0) return `Every ${seconds / 3600} hours`;
+  return `Every ${Math.round(seconds / 60)} minutes`;
+};
+
+export const connectionPaused = (connection: Pick<ConnectorConnectionSummary, "enabled_state">) =>
+  connection.enabled_state === "disabled";
+
+// A 409 from lifecycle writes means a sync holds the runtime lease.
+export const sourceRuntimeLifecycleErrorMessage = (message: string) =>
+  /\(409\)/.test(message) ? "A sync is running for this connection. Try again when it finishes." : message;
 
 export const connectorCredentialStatusLabel = (status?: ConnectorCredentialStatus) => {
   switch (status) {

@@ -25,7 +25,15 @@ type Record struct {
 	ExpectedCadenceSeconds    *int64                `json:"expected_cadence_seconds,omitempty"`
 	StaleAfterSeconds         *int64                `json:"stale_after_seconds,omitempty"`
 	ScheduleContextConfigured bool                  `json:"schedule_context_configured"`
-	GeneratedAt               string                `json:"generated_at"`
+	RuntimeSchedule
+	GeneratedAt string `json:"generated_at"`
+}
+
+// RuntimeSchedule is the operator-set sync schedule of one runtime. It is
+// embedded in Record, so its fields serialize at the top level.
+type RuntimeSchedule struct {
+	SyncIntervalSeconds *int64 `json:"sync_interval_seconds,omitempty"`
+	NextScheduledSyncAt string `json:"next_scheduled_sync_at,omitempty"`
 }
 
 type Sync struct {

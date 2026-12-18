@@ -476,6 +476,7 @@ export const permissionForCerebroProxyRequest = (
     if (normalizedPath.startsWith("vulnerabilities/profiles/")) return "vulnerabilities:write";
     if (normalizedPath.startsWith("grc/inventory/")) return "grc:inventory:write";
     if (normalizedPath.startsWith("grc/policy-lifecycle/")) return "grc:policies:write";
+    if (matchesSourceRuntimeItemPath(normalizedPath)) return "source-runtimes:write";
     return "cerebro:write";
   }
 
@@ -493,6 +494,7 @@ export const permissionForCerebroProxyRequest = (
     if (normalizedPath.startsWith("grc/dashboards/")) return "dashboards:write";
     if (normalizedPath.startsWith("vulnerabilities/profiles/")) return "vulnerabilities:write";
     if (normalizedPath.startsWith("finding-rules/custom/")) return "findings:write";
+    if (matchesSourceRuntimeItemPath(normalizedPath)) return "source-runtimes:write";
     return "cerebro:write";
   }
 
@@ -587,6 +589,9 @@ const matchesRuntimeResponseWritePath = (path: string) =>
 const matchesJobWritePath = (path: string) =>
   path === "platform/jobs" ||
   (path.startsWith("platform/jobs/") && path.endsWith("/cancel"));
+
+const matchesSourceRuntimeItemPath = (path: string) =>
+  /^source-runtimes\/[^/]+$/.test(path) && path !== "source-runtimes/health";
 
 const matchesSourceRuntimeWritePath = (path: string) =>
   path.startsWith("source-runtimes/") && (

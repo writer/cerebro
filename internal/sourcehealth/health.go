@@ -85,7 +85,11 @@ func RecordFromRuntime(runtime *cerebrov1.SourceRuntime, now time.Time) Record {
 	if watermark := timestampValue(runtime.GetCheckpoint().GetWatermark()); !watermark.IsZero() {
 		record.WatermarkLagSeconds = secondsSince(now, watermark.UTC())
 	}
-	if expectedCadence := RuntimeConfigInt64(runtime, ExpectedCadenceSecondsConfigKey); expectedCadence > 0 {
+	expectedCadence := RuntimeConfigInt64(runtime, ExpectedCadenceSecondsConfigKey)
+	if expectedCadence <= 0 {
+		expectedCadence = RuntimeConfigInt64(runtime, SyncIntervalSecondsConfigKey)
+	}
+	if expectedCadence > 0 {
 		record.ExpectedCadenceSeconds = &expectedCadence
 		record.ScheduleContextConfigured = true
 	}
@@ -111,7 +115,7 @@ func RuntimeEnabledState(runtime *cerebrov1.SourceRuntime) string {
 	if runtime == nil {
 		return "unknown"
 	}
-	switch strings.ToLower(strings.TrimSpace(runtime.GetConfig()["enabled"])) {
+	switch strings.ToLower(strings.TrimSpace(runtime.GetConfig()[EnabledConfigKey])) {
 	case "false", "0", "disabled":
 		return "disabled"
 	default:

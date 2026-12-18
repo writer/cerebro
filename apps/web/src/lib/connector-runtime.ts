@@ -1,7 +1,9 @@
 export type RuntimeHealth = "healthy" | "stale" | "unknown" | "degraded";
 export type GraphFreshness = "current" | "behind" | "running" | "failed" | "not_observed" | "unknown";
 export type CursorState = "pending" | "caught_up" | "unknown";
-export type SourceReadiness = "healthy" | "needs_refresh" | "poor" | "bad" | "not_configured";
+// "paused" means every connection was disabled by an operator. It never
+// needs attention and only the catalog reports it; runtime health does not.
+export type SourceReadiness = "healthy" | "needs_refresh" | "poor" | "bad" | "not_configured" | "paused";
 
 export type ConnectorRuntimeGraphRun = {
   id?: string;
@@ -596,9 +598,10 @@ export const sourceReadinessRank = (value: SourceReadiness) => {
     needs_refresh: 1,
     poor: 2,
     not_configured: 3,
-    healthy: 4,
+    paused: 4,
+    healthy: 5,
   };
-  return rank[value] ?? 5;
+  return rank[value] ?? 6;
 };
 
 export const sourceBreakdown = (runtimes: ConnectorRuntime[]) => {

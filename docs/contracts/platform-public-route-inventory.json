@@ -9,29 +9,29 @@
     "gen/cerebro/v1/cerebrov1connect/bootstrap.connect.go"
   ],
   "summary": {
-    "http_routes": 339,
+    "http_routes": 341,
     "connect_mounts": 1,
     "connect_rpcs": 47,
     "by_surface": {
       "bridged-to-rust-authority": 22,
-      "protected": 347,
+      "protected": 349,
       "public-exempt": 15,
       "rust-authority": 3
     },
     "by_authority_owner": {
       "bridged-to-rust-authority": 22,
-      "go-compatibility": 362,
+      "go-compatibility": 364,
       "rust-authority": 3
     },
     "by_auth_class": {
       "api-key-bearer-or-oauth": 2,
-      "api-key-or-bearer": 322,
+      "api-key-or-bearer": 324,
       "connect-api-key-or-bearer": 48,
       "public-exempt": 15
     },
     "by_contract_source": {
       "MCP schema": 2,
-      "OpenAPI": 337,
+      "OpenAPI": 339,
       "proto": 48
     },
     "deprecated_surfaces": 0
@@ -799,6 +799,18 @@
       "surface": "protected",
       "authority_owner": "go-compatibility",
       "owner": "report",
+      "auth_class": "api-key-or-bearer",
+      "tenant_scope_rule": "tenant-id-required",
+      "contract_source": "OpenAPI"
+    },
+    {
+      "identity": "DELETE /source-runtimes/{runtimeID}",
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/source-runtimes/{runtimeID}",
+      "surface": "protected",
+      "authority_owner": "go-compatibility",
+      "owner": "source-runtime",
       "auth_class": "api-key-or-bearer",
       "tenant_scope_rule": "tenant-id-required",
       "contract_source": "OpenAPI"
@@ -3019,6 +3031,18 @@
       "surface": "protected",
       "authority_owner": "go-compatibility",
       "owner": "report",
+      "auth_class": "api-key-or-bearer",
+      "tenant_scope_rule": "tenant-id-required",
+      "contract_source": "OpenAPI"
+    },
+    {
+      "identity": "PATCH /source-runtimes/{runtimeID}",
+      "kind": "http",
+      "method": "PATCH",
+      "path": "/source-runtimes/{runtimeID}",
+      "surface": "protected",
+      "authority_owner": "go-compatibility",
+      "owner": "source-runtime",
       "auth_class": "api-key-or-bearer",
       "tenant_scope_rule": "tenant-id-required",
       "contract_source": "OpenAPI"

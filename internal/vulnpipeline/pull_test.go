@@ -903,3 +903,37 @@ func TestPullSnapshotMassResolutionNeedsConfirmation(t *testing.T) {
 		t.Fatalf("confirming pull = %+v; want 29 resolved", result)
 	}
 }
+
+func TestUpdateProfileShorterIntervalPullsNextRunIn(t *testing.T) {
+	puller := stubPuller{kind: "stub", pull: func(context.Context, PullRequest, func(PullPage) error) (PullOutcome, error) {
+		return PullOutcome{}, nil
+	}}
+	service, store := newTestService(t, puller)
+	ctx := context.Background()
+	week := int64((7 * 24 * time.Hour) / time.Second)
+	mustCreateProfile(t, service, ProfileInput{SourceID: "weekly", Pull: &PullInput{Kind: "stub", IntervalSeconds: week}})
+	if _, err := service.RunDuePulls(ctx, "worker-1"); err != nil {
+		t.Fatal(err)
+	}
+	ran, _ := store.GetVulnerabilityProfile(ctx, "tenant-a", "weekly")
+	if ran.NextPullAt == nil || ran.LastIngestAt == nil || ran.NextPullAt.Sub(*ran.LastIngestAt) < 6*24*time.Hour {
+		t.Fatalf("weekly profile next pull = %v after %v, want about a week out", ran.NextPullAt, ran.LastIngestAt)
+	}
+
+	view, err := service.UpdateProfile(ctx, "tenant-a", "weekly", "a", ProfileInput{Pull: &PullInput{IntervalSeconds: 900}})
+	if err != nil || view.PullInterval != 900 {
+		t.Fatalf("UpdateProfile(interval=900) = %+v, %v", view, err)
+	}
+	shortened, _ := store.GetVulnerabilityProfile(ctx, "tenant-a", "weekly")
+	if shortened.NextPullAt == nil || shortened.NextPullAt.Sub(*ran.LastIngestAt) > 16*time.Minute {
+		t.Fatalf("shorter interval kept next pull at %v, want within 15m of %v", shortened.NextPullAt, ran.LastIngestAt)
+	}
+
+	if _, err := service.UpdateProfile(ctx, "tenant-a", "weekly", "a", ProfileInput{Pull: &PullInput{IntervalSeconds: week}}); err != nil {
+		t.Fatal(err)
+	}
+	lengthened, _ := store.GetVulnerabilityProfile(ctx, "tenant-a", "weekly")
+	if lengthened.NextPullAt == nil || lengthened.NextPullAt.After(*shortened.NextPullAt) {
+		t.Fatalf("longer interval moved next pull from %v to %v; it should apply after the next run", shortened.NextPullAt, lengthened.NextPullAt)
+	}
+}

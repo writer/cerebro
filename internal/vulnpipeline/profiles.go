@@ -249,6 +249,9 @@ func (s *Service) applyPull(ctx context.Context, profile *ports.VulnerabilityPro
 	if profile.NextPullAt == nil {
 		next := now
 		profile.NextPullAt = &next
+	} else if latest := now.Add(interval); profile.NextPullAt.After(latest) {
+		// A shorter interval takes effect now instead of after the old wait.
+		profile.NextPullAt = &latest
 	}
 	return nil
 }

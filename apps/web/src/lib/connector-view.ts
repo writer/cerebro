@@ -45,7 +45,7 @@ export type ProviderAPIProofMetrics = {
   averageScore: number | null;
 };
 
-export const readinessOrder: SourceReadiness[] = ["bad", "needs_refresh", "poor", "healthy", "not_configured"];
+export const readinessOrder: SourceReadiness[] = ["bad", "needs_refresh", "poor", "healthy", "paused", "not_configured"];
 
 export const readinessLabels: Record<ReadinessFilter, string> = {
   all: "All",
@@ -53,6 +53,7 @@ export const readinessLabels: Record<ReadinessFilter, string> = {
   needs_refresh: "Needs refresh",
   poor: "Poor",
   healthy: "Healthy",
+  paused: "Paused",
   not_configured: "Not configured",
 };
 
@@ -61,6 +62,7 @@ export const readinessDescriptions: Record<SourceReadiness, string> = {
   needs_refresh: "Freshness, cursor, or schedule is behind.",
   poor: "Telemetry is incomplete or graph projection is lagging.",
   healthy: "Sync and graph signals are current.",
+  paused: "Every connection is paused. Resume one to sync again.",
   not_configured: "No active connection is configured.",
 };
 
@@ -69,6 +71,7 @@ export const readinessAccentClass: Record<SourceReadiness, string> = {
   needs_refresh: "bg-amber-500",
   poor: "bg-orange-500",
   healthy: "bg-emerald-500",
+  paused: "bg-slate-400",
   not_configured: "bg-zinc-400",
 };
 
@@ -77,6 +80,7 @@ export const readinessRowClass: Record<SourceReadiness, string> = {
   needs_refresh: "border-l-amber-500",
   poor: "border-l-orange-500",
   healthy: "border-l-emerald-500",
+  paused: "border-l-slate-400",
   not_configured: "border-l-zinc-400",
 };
 
@@ -274,15 +278,22 @@ export function providerAPIProofQueue(
     .slice(0, limit);
 }
 
+// Runtime health does not know about pausing, so the catalog's paused status
+// wins over coverage that would otherwise report paused connections as stale.
+function connectorCatalogPaused(card: ConnectorCatalogEntry) {
+  return card.status === "paused" && (card.configured_runtimes ?? 0) > 0;
+}
+
 export function compactConnectorStatus(card: ConnectorCatalogEntry | ConnectorCard): SourceReadiness {
   const cardWithCoverage = card as ConnectorCard;
+  if (connectorCatalogPaused(card)) return "paused";
   if (cardWithCoverage.coverage) return cardWithCoverage.coverage.performance;
   if (connectorIsCatalogOnly(card)) {
     if (card.catalog_status === "generateable" || card.catalog_status === "catalog_ready") return "not_configured";
     return "poor";
   }
   const status = connectorStatus(card);
-  if (["bad", "needs_refresh", "poor", "healthy", "not_configured"].includes(status)) {
+  if (["bad", "needs_refresh", "poor", "healthy", "not_configured", "paused"].includes(status)) {
     return status as SourceReadiness;
   }
   return status === "available" ? "not_configured" : "poor";
@@ -296,7 +307,13 @@ export function connectorHealthyTotal(card: ConnectorCard) {
   return card.coverage?.healthy ?? card.healthy_runtimes ?? 0;
 }
 
+export function connectorPausedTotal(card: ConnectorCard) {
+  if (connectorCatalogPaused(card)) return connectorRuntimeTotal(card);
+  return Math.max(card.paused_runtimes ?? 0, 0);
+}
+
 export function connectorAttentionTotal(card: ConnectorCard) {
+  if (connectorCatalogPaused(card)) return 0;
   const total = connectorRuntimeTotal(card);
   const healthy = connectorHealthyTotal(card);
   return Math.max(card.coverage ? runtimeAttentionCount(card.coverage) : (card.needs_attention_runtimes ?? total - healthy), 0);
@@ -309,6 +326,7 @@ export function connectorPrimaryAction(card: ConnectorCard) {
   const status = compactConnectorStatus(card);
   if (status === "not_configured") return "Connect";
   if (status === "healthy") return "View";
+  if (status === "paused") return "Manage";
   if (status === "needs_refresh") return "Refresh";
   return "Fix";
 }
@@ -514,12 +532,13 @@ export function buildConnectorCards(library: ConnectorCatalogEntry[], sources: S
   const cards = library.map((connector) => {
     const coverage = sourceByID.get(connector.source_id);
     seen.add(connector.source_id);
-    const readiness = coverage?.performance ?? compactConnectorStatus(connector);
+    const paused = connectorCatalogPaused(connector);
+    const readiness = paused ? "paused" : coverage?.performance ?? compactConnectorStatus(connector);
     return {
       ...connector,
       coverage,
       readiness,
-      nextAction: coverage?.next_action ?? (
+      nextAction: paused ? "Resume a connection to sync again" : coverage?.next_action ?? (
         !connectorSetupAllowed(connector)
           ? (connector.requestable_reason || connector.access_reason || "Inspect connector availability")
           : ((connector.configured_runtimes ?? 0) > 0 ? "Monitor connection health" : "Connect credential")

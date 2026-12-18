@@ -11,6 +11,7 @@ import (
 	cerebrov1 "github.com/writer/cerebro/gen/cerebro/v1"
 	"github.com/writer/cerebro/internal/connectorcatalog"
 	"github.com/writer/cerebro/internal/sourcecdk"
+	"github.com/writer/cerebro/internal/sourcehealth"
 )
 
 type Tier string
@@ -40,9 +41,41 @@ type RuntimeObservation struct {
 	Fresh          bool      `json:"fresh"`
 }
 
+// RuntimeCount tallies configured runtimes for one source. Disabled runtimes
+// count toward Total but never toward Healthy, so Total-Healthy-Disabled is
+// the number of active runtimes that need attention.
 type RuntimeCount struct {
-	Total   int
-	Healthy int
+	Total    int
+	Healthy  int
+	Disabled int
+}
+
+// Active is the number of runtimes that are not disabled.
+func (c RuntimeCount) Active() int {
+	return c.Total - c.Disabled
+}
+
+// NeedsAttention is the number of active runtimes that are not healthy.
+func (c RuntimeCount) NeedsAttention() int {
+	return c.Active() - c.Healthy
+}
+
+// Status is the connector catalog status for these runtimes: "paused" when
+// every runtime is disabled, otherwise connected, degraded, or
+// needs_attention by active runtime health. It is empty with no runtimes.
+func (c RuntimeCount) Status() string {
+	switch {
+	case c.Total == 0:
+		return ""
+	case c.Active() == 0:
+		return "paused"
+	case c.Healthy == c.Active():
+		return "connected"
+	case c.Healthy > 0:
+		return "degraded"
+	default:
+		return "needs_attention"
+	}
 }
 
 type OutcomeObservation struct {
@@ -128,7 +161,10 @@ func RuntimeCounts(runtimes []*cerebrov1.SourceRuntime) map[string]RuntimeCount 
 		}
 		count := counts[sourceID]
 		count.Total++
-		if RuntimeHealthy(runtime) {
+		switch {
+		case sourcehealth.RuntimeDisabled(runtime):
+			count.Disabled++
+		case RuntimeHealthy(runtime):
 			count.Healthy++
 		}
 		counts[sourceID] = count

@@ -1681,6 +1681,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetSourceRuntimeResponse'
+    patch:
+      summary: Pause, resume, or reschedule one source runtime
+      description: >-
+        Changes only operator lifecycle settings. It does not contact the
+        provider and keeps sync progress. Stored lifecycle settings survive
+        ordinary runtime writes, including a PUT that omits them.
+      tags:
+        - Sources
+      parameters:
+        - $ref: '#/components/parameters/runtimeID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceRuntimeLifecycleUpdate'
+      responses:
+        '200':
+          description: Updated source runtime.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetSourceRuntimeResponse'
+    delete:
+      summary: Retire one source runtime
+      description: >-
+        Pauses the runtime, revokes its stored connector credentials, resolves
+        its open findings, and deletes the runtime definition. Graph
+        projections and evidence are kept as history. Returns 409 while a sync
+        holds the runtime lease; the runtime stays paused and the request can
+        be retried.
+      tags:
+        - Sources
+      parameters:
+        - $ref: '#/components/parameters/runtimeID'
+      responses:
+        '200':
+          description: Retired source runtime.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceRuntimeRetireResponse'
   /source-runtimes/{runtimeID}/sync:
     post:
       summary: Sync one source runtime through the append log and projections
@@ -18720,6 +18762,33 @@ components:
       properties:
         runtime:
           $ref: '#/components/schemas/SourceRuntime'
+    SourceRuntimeLifecycleUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+          description: false pauses scheduled and manual syncs; true resumes them.
+        sync_interval_seconds:
+          type: integer
+          format: int64
+          description: >-
+            Minimum seconds between scheduled syncs. 0 clears the schedule so
+            the runtime syncs on every orchestrator pass; otherwise 300 to
+            604800.
+    SourceRuntimeRetireResponse:
+      type: object
+      required: [runtime_id, deleted, credentials_revoked, findings_resolved]
+      properties:
+        runtime_id:
+          type: string
+        deleted:
+          type: boolean
+        credentials_revoked:
+          type: integer
+        findings_resolved:
+          type: integer
     SourceRuntime:
       type: object
       required: [source_id, tenant_id]

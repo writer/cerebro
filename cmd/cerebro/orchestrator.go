@@ -652,6 +652,17 @@ func runOrchestratorIteration(
 			Health:    sourcehealth.RecordFromRuntime(runtime, time.Now().UTC()),
 		}
 		emitOrchestratorJobRuntimeEvent(runtimeCtx, "platform.job.runtime.started", "running", iteration, runtime, runtimeResult, runtimeSpanAttrs)
+		if skipReason := orchestratorLifecycleSkipReason(runtime, explicitRuntimeRun, time.Now().UTC()); skipReason != "" {
+			runtimeResult.Sync = "skipped"
+			runtimeResult.syncMetrics.skipReason = skipReason
+			result.Runtimes = append(result.Runtimes, runtimeResult)
+			runtimeStatus = "skipped"
+			runtimeSpanAttrs = withTelemetryField(runtimeSpanAttrs, "reason", skipReason)
+			annotateOrchestratorRuntimeMain(runtimeCtx, runtimeResult, runtimeStatus, runtimeSpanAttrs)
+			emitOrchestratorJobRuntimeEvent(runtimeCtx, "platform.job.runtime.skipped", runtimeStatus, iteration, runtime, runtimeResult, runtimeSpanAttrs)
+			telemetry.End(runtimeSpan, runtimeStatus, runtimeSpanAttrs)
+			continue
+		}
 		scheduleCheck := scheduler.check(runtimeCtx, runtime, explicitRuntimeRun)
 		if scheduleCheck.err != nil {
 			// Scheduling metadata is advisory: a failed read runs the sync rather

@@ -14,6 +14,9 @@ var (
 	// ErrSourceRuntimeLeaseLost indicates that an operation no longer owns the
 	// durable generation under which it collected a source page.
 	ErrSourceRuntimeLeaseLost = errors.New("source runtime lease lost")
+	// ErrSourceRuntimeLeased indicates that a sync currently holds the
+	// runtime's lease, so the runtime cannot be deleted yet.
+	ErrSourceRuntimeLeased = errors.New("source runtime sync is in progress")
 )
 
 // SourceRuntimeStore persists source runtime configuration and checkpoints.
@@ -21,6 +24,21 @@ type SourceRuntimeStore interface {
 	StateStore
 	PutSourceRuntime(context.Context, *cerebrov1.SourceRuntime) error
 	GetSourceRuntime(context.Context, string) (*cerebrov1.SourceRuntime, error)
+}
+
+// SourceRuntimeLifecycleUpdate sets and clears operator lifecycle config keys
+// on one stored runtime without rewriting the rest of its definition.
+type SourceRuntimeLifecycleUpdate struct {
+	Set   map[string]string
+	Unset []string
+}
+
+// SourceRuntimeLifecycleStore changes operator lifecycle settings in place and
+// deletes runtime definitions. DeleteSourceRuntime refuses a runtime whose
+// sync lease is live and reports ErrSourceRuntimeLeased.
+type SourceRuntimeLifecycleStore interface {
+	UpdateSourceRuntimeLifecycle(context.Context, string, SourceRuntimeLifecycleUpdate) (*cerebrov1.SourceRuntime, error)
+	DeleteSourceRuntime(context.Context, string) error
 }
 
 // SourceRuntimeBatchStore persists multiple source runtimes atomically.

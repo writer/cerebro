@@ -199,6 +199,12 @@ async fn sync_stored_runtime(
     if expected_tenant.is_some_and(|tenant| tenant != stored_runtime.tenant_id()) {
         return Err(source_runtime_not_found());
     }
+    if runtime_disabled(stored_runtime.config()) {
+        return Err(SourceRuntimeSyncFailure::new(
+            SourceRuntimeSyncFailureKind::Conflict,
+            "source runtime is disabled",
+        ));
+    }
     let tenant_id = stored_runtime.tenant_id().clone();
     let source_id = stored_runtime.source_id().to_owned();
     let cursor = stored_runtime.cursor().map(str::to_owned);
@@ -398,6 +404,17 @@ fn runtime_unavailable(error: impl fmt::Display) -> SourceRuntimeSyncFailure {
     )
 }
 
+/// Mirrors the Go lifecycle contract: `enabled` set to false, 0, or disabled
+/// pauses the runtime.
+fn runtime_disabled(config: &std::collections::BTreeMap<String, String>) -> bool {
+    config.get("enabled").is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "false" | "0" | "disabled"
+        )
+    })
+}
+
 fn source_runtime_not_found() -> SourceRuntimeSyncFailure {
     SourceRuntimeSyncFailure::new(
         SourceRuntimeSyncFailureKind::NotFound,
@@ -421,6 +438,23 @@ mod tests {
     fn make_fence(generation: u64) -> SourceRuntimeLeaseFence {
         SourceRuntimeLeaseFence::new(tenant(), runtime_id(), "worker-sync-test", generation)
             .unwrap()
+    }
+
+    #[test]
+    fn runtime_disabled_matches_lifecycle_values() {
+        let config = |value: &str| {
+            std::collections::BTreeMap::from([("enabled".to_owned(), value.to_owned())])
+        };
+        for value in ["false", "0", "disabled", " FALSE "] {
+            assert!(runtime_disabled(&config(value)), "{value:?} should pause");
+        }
+        for value in ["true", "1", "", "yes"] {
+            assert!(
+                !runtime_disabled(&config(value)),
+                "{value:?} should not pause"
+            );
+        }
+        assert!(!runtime_disabled(&std::collections::BTreeMap::new()));
     }
 
     #[test]

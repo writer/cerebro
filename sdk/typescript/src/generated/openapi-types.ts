@@ -5709,12 +5709,25 @@ export type SourceRuntimeInvalidEventsResponse = {
   generated_at?: string;
 };
 
+export type SourceRuntimeLifecycleUpdate = {
+  enabled?: boolean;
+  sync_interval_seconds?: number;
+  [key: string]: unknown;
+};
+
 export type SourceRuntimeRecentSync = {
   entities_projected?: number;
   links_projected?: number;
   records_accepted?: number;
   records_rejected?: number;
   records_scanned?: number;
+};
+
+export type SourceRuntimeRetireResponse = {
+  credentials_revoked: number;
+  deleted: boolean;
+  findings_resolved: number;
+  runtime_id: string;
 };
 
 export type VulnerabilityIngestEnvelope = {

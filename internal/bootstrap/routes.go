@@ -428,6 +428,8 @@ func (app *App) registerSourceRuntimeRoutes(mux *http.ServeMux) {
 	registerHTTPRoute(mux, "GET /source-runtimes", routeSurfacePlatformHTTP, app.handleListSourceRuntimes)
 	registerHTTPRoute(mux, "GET /source-runtimes/health", routeSurfacePlatformHTTP, app.cacheGRCJSON(app.grcCachePolicy("runtime.health", 30*time.Second, grcCacheScopeRuntime, grcCacheScopeGraph, grcCacheScopeFindings), app.handleListSourceRuntimeHealth))
 	registerHTTPRoute(mux, "PUT /source-runtimes/{runtimeID}", routeSurfacePlatformHTTP, app.handlePutSourceRuntime)
+	registerHTTPRoute(mux, "PATCH /source-runtimes/{runtimeID}", routeSurfacePlatformHTTP, app.handlePatchSourceRuntime)
+	registerHTTPRoute(mux, "DELETE /source-runtimes/{runtimeID}", routeSurfacePlatformHTTP, app.handleDeleteSourceRuntime)
 	registerHTTPRoute(mux, "GET /source-runtimes/{runtimeID}", routeSurfacePlatformHTTP, app.handleGetSourceRuntime)
 	registerHTTPRoute(mux, "POST /source-runtimes/{runtimeID}/sync", routeSurfacePlatformHTTP, app.handleSyncSourceRuntime)
 	registerHTTPRoute(mux, "GET /source-runtimes/{runtimeID}/invalid-events", routeSurfacePlatformHTTP, app.handleListSourceRuntimeInvalidEvents)

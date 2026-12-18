@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildConnectorCards,
+  compactConnectorStatus,
   connectorAttentionTotal,
   connectorCapabilities,
   connectorCapabilityLabel,
   connectorPath,
+  connectorPausedTotal,
   connectorProjectionTemplate,
   connectorResourceTypes,
   connectorResourceTypeStats,
@@ -54,6 +56,36 @@ describe("connector view model", () => {
     expect(connectorDisplayName(cards[0])).toBe("Amazon Web Services");
     expect(connectorAttentionTotal(cards[0])).toBe(2);
     expect(cards[1]).toMatchObject({ source_id: "github", readiness: "healthy" });
+  });
+
+  it("reports a fully paused connector as paused even when runtime health calls it stale", () => {
+    const staleCoverage = {
+      source_id: "okta",
+      performance: "needs_refresh" as const,
+      next_action: "Refresh the stale connection",
+      total: 2, healthy: 0, stale: 2, degraded: 0, unknown: 0, cursor_pending: 0, cursor_unknown: 0,
+      graph_current: 0, graph_behind: 0, graph_running: 0, graph_failed: 0, graph_not_observed: 2, graph_unknown: 0,
+      backfills: 0, schedule_context_missing: 0,
+    };
+    const [paused] = buildConnectorCards(
+      [{ source_id: "okta", name: "Okta", status: "paused", configured_runtimes: 2, healthy_runtimes: 0, paused_runtimes: 2, setup_allowed: true, connection_methods: [{ id: "api_key" }] }],
+      [staleCoverage],
+    );
+    expect(paused).toMatchObject({ readiness: "paused", nextAction: "Resume a connection to sync again" });
+    expect(compactConnectorStatus(paused)).toBe("paused");
+    expect(connectorAttentionTotal(paused)).toBe(0);
+    expect(connectorPausedTotal(paused)).toBe(2);
+    expect(connectorPrimaryAction(paused)).toBe("Manage");
+
+    const [partial] = buildConnectorCards(
+      [{ source_id: "okta", name: "Okta", status: "degraded", configured_runtimes: 2, healthy_runtimes: 1, paused_runtimes: 1 }],
+      [],
+    );
+    expect(partial.readiness).toBe("poor");
+    expect(connectorPausedTotal(partial)).toBe(1);
+
+    // A stale "paused" status with no runtimes left is not paused.
+    expect(compactConnectorStatus({ source_id: "okta", status: "paused", configured_runtimes: 0 })).toBe("not_configured");
   });
 
   it("filters by readiness and search text", () => {

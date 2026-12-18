@@ -8,6 +8,7 @@ import (
 
 	cerebrov1 "github.com/writer/cerebro/gen/cerebro/v1"
 	"github.com/writer/cerebro/internal/ports"
+	"github.com/writer/cerebro/internal/sourcehealth"
 	"github.com/writer/cerebro/internal/sourceruntime"
 	"github.com/writer/cerebro/internal/telemetry"
 )
@@ -72,6 +73,19 @@ func orchestratorExplicitRuntimeRun(filter ports.SourceRuntimeFilter) bool {
 		}
 	}
 	return false
+}
+
+// orchestratorLifecycleSkipReason applies operator lifecycle settings. Paused
+// runtimes never sync; a per-runtime interval is honored on scheduled passes
+// but not when an operator named the runtime explicitly.
+func orchestratorLifecycleSkipReason(runtime *cerebrov1.SourceRuntime, explicit bool, now time.Time) string {
+	if sourcehealth.RuntimeDisabled(runtime) {
+		return orchestratorSyncSkipDisabled
+	}
+	if !explicit && !sourcehealth.RuntimeSyncDue(runtime, now) {
+		return orchestratorSyncSkipNotDue
+	}
+	return ""
 }
 
 func (s orchestratorSyncScheduler) check(ctx context.Context, runtime *cerebrov1.SourceRuntime, explicit bool) orchestratorSyncScheduleCheck {
