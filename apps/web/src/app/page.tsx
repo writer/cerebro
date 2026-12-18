@@ -399,7 +399,7 @@ function HomeGettingStarted() {
       detail: "Cloud, SaaS, identity, and code connectors feed the graph.",
     },
     {
-      href: "/integrations?tab=vuln",
+      href: "/integrations?tab=available&q=vulnerability",
       title: "Onboard a vulnerability feed",
       detail: "Scanner output lands tagged by source on the Vulnerabilities page.",
     },

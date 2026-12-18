@@ -6,11 +6,14 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
   Activity,
   ArrowLeft,
+  Bug,
   CheckCircle2,
+  Circle,
   Database,
   KeyRound,
   Layers3,
   ListChecks,
+  Network,
   RefreshCw,
   Search,
   Settings2,
@@ -22,6 +25,13 @@ import ConnectorActivityTable from "@/components/connectors/ConnectorActivityTab
 import { CoverageMetadata, CoverageMetadataList } from "@/components/connectors/CoverageMetadata";
 import ConnectorDiagnosticTimelinePanel from "@/components/connectors/ConnectorDiagnosticTimeline";
 import ConnectorSetupForm from "@/components/connectors/ConnectorSetupForm";
+import ProviderMark from "@/components/connectors/ProviderMark";
+import VulnerabilityFeedSetupForm from "@/components/vulnerabilities/VulnerabilityFeedSetupForm";
+import VulnerabilityIntegrationDetail, {
+  useVulnerabilityFeeds,
+  VulnerabilityFeedsPanel,
+  VulnerabilityFeedsSummaryPanel,
+} from "@/components/vulnerabilities/VulnerabilityIntegrationDetail";
 import { useApiKey } from "@/components/providers";
 import { Badge, EmptyBlock, ErrorBlock, LoadingBlock, Panel, ResultLimitNotice } from "@/components/grc/Primitives";
 import { withQuery } from "@/lib/cerebro-data";
@@ -62,6 +72,11 @@ import {
   normalizeCredentialStores,
   scopePolicyExclusionCount,
 } from "@/lib/connectors";
+import {
+  vulnerabilityIntegrationByID,
+  vulnerabilityIntegrationForConnector,
+  type VulnerabilityIntegration,
+} from "@/lib/vulnerability-integrations";
 
 type DetailTab = "overview" | "setup" | "connections" | "activity" | "scope" | "data";
 
@@ -77,15 +92,6 @@ const tabs: Array<{ id: DetailTab; label: string; icon: ReactNode }> = [
 const labelClass = "text-[11px] font-semibold text-[var(--text-muted)]";
 const inputClass = "control-input mt-1 w-full px-3 py-2 text-[13px]";
 const CONNECTOR_DETAIL_KIND_LIMIT = 24;
-
-function ProviderMark({ connector }: { connector: ConnectorCatalogEntry }) {
-  const meta = connectorDisplayMetadata(connector);
-  return (
-    <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg ring-1 ${meta.accentClass}`}>
-      <span className="text-[13px] font-bold tracking-tight">{meta.logoText}</span>
-    </div>
-  );
-}
 
 function SummaryTile({
   label,
@@ -597,7 +603,88 @@ function detailHref(sourceID: string, tenantID: string, framework = "") {
   return `/integrations/${encodeURIComponent(sourceID)}${query ? `?${query}` : ""}`;
 }
 
+type SetupKind = "connector" | "feed";
+
+function SetupKindChooser({
+  integration,
+  connectorName,
+  selected,
+  connectorAvailable,
+  onSelect,
+}: {
+  integration: VulnerabilityIntegration;
+  connectorName: string;
+  selected: SetupKind;
+  connectorAvailable: boolean;
+  onSelect: (kind: SetupKind) => void;
+}) {
+  const options: Array<{ id: SetupKind; title: string; detail: string; icon: ReactNode; disabled?: boolean }> = [
+    {
+      id: "feed",
+      title: "Vulnerability findings feed",
+      detail: `Bring ${integration.name} findings into the Vulnerabilities page through push, a scheduled pull, or report objects.`,
+      icon: <Bug className="h-4 w-4" />,
+    },
+    {
+      id: "connector",
+      title: "Graph connector",
+      detail: connectorAvailable
+        ? `Collect ${connectorName} resources into the security graph with a Source CDK runtime.`
+        : "This deployment does not enable the graph connector for setup.",
+      icon: <Network className="h-4 w-4" />,
+      disabled: !connectorAvailable,
+    },
+  ];
+  return (
+    <section className="surface-panel p-4" aria-label="Setup method">
+      <div className="mb-3 text-[13px] font-semibold text-[var(--text-primary)]">What do you want to connect?</div>
+      <div role="radiogroup" className="grid gap-3 md:grid-cols-2">
+        {options.map((option) => {
+          const active = option.id === selected;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              data-setup-kind={option.id}
+              disabled={option.disabled}
+              onClick={() => onSelect(option.id)}
+              className={`group w-full rounded-lg border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                active
+                  ? "border-[var(--primary)] bg-[var(--primary-soft)] shadow-[var(--shadow-sm)]"
+                  : "border-[color:var(--border)] bg-[var(--surface-raised)] hover:border-[color:var(--border-strong)] hover:bg-[var(--surface-hover)]"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text-primary)]">
+                  <span className="text-[var(--text-muted)]">{option.icon}</span>
+                  {option.title}
+                </div>
+                {active ? <CheckCircle2 className="h-4 w-4 text-[var(--primary)]" /> : <Circle className="h-4 w-4 text-[var(--text-muted)]" />}
+              </div>
+              <div className="mt-2 text-[12px] leading-5 text-[var(--text-muted)]">{option.detail}</div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: boolean }) {
+  const params = useParams<{ sourceID: string }>();
+  const searchParams = useSearchParams();
+  const sourceID = decodeURIComponent(params.sourceID ?? "");
+  const feedOnlyIntegration = vulnerabilityIntegrationByID(sourceID);
+  // Feed-only vulnerability integrations have no Source CDK connector to load.
+  if (feedOnlyIntegration && !feedOnlyIntegration.connectorSourceID) {
+    return <VulnerabilityIntegrationDetail integration={feedOnlyIntegration} initialTab={searchParams.get("tab")} setupOnly={setupOnly} />;
+  }
+  return <ConnectorDetailView setupOnly={setupOnly} />;
+}
+
+function ConnectorDetailView({ setupOnly = false }: { setupOnly?: boolean }) {
   const params = useParams<{ sourceID: string }>();
   const searchParams = useSearchParams();
   const { apiKey } = useApiKey();
@@ -608,6 +695,12 @@ export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: bool
   const [activeTab, setActiveTab] = useState<DetailTab>(tabs.some((tab) => tab.id === initialTab) ? initialTab : "overview");
   const [tenantID, setTenantID] = useState(searchParams.get("tenant_id") ?? "");
   const debouncedTenantID = useDebouncedValue(tenantID.trim());
+  const vulnIntegration = vulnerabilityIntegrationForConnector(sourceID);
+  const vulnFeeds = useVulnerabilityFeeds(vulnIntegration?.id);
+  const requestedSetupKind = searchParams.get("setup");
+  const [setupKindChoice, setSetupKind] = useState<SetupKind | null>(
+    requestedSetupKind === "feed" || requestedSetupKind === "connector" ? requestedSetupKind : null,
+  );
 
   const detailQuery = useGRCQuery<ConnectorDetailResponse>(withQuery(`/connectors/${encodeURIComponent(sourceID)}`, { tenant_id: debouncedTenantID, limit: GRC_DETAIL_LIMIT }));
   const libraryQuery = useGRCQuery<ConnectorLibraryResponse>(withQuery("/connectors", { tenant_id: debouncedTenantID, view: "full", limit: 1 }));
@@ -633,6 +726,24 @@ export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: bool
   const loading = detailQuery.loading && !detailQuery.data;
 
   if (loading) return <LoadingBlock label="Loading connector..." />;
+  // A vendor's findings feed stays usable when its graph connector is missing
+  // from this deployment or cannot be loaded.
+  if (vulnIntegration && (detailQuery.error || !connector || connector.source_id !== sourceID)) {
+    return (
+      <VulnerabilityIntegrationDetail
+        integration={vulnIntegration}
+        initialTab={searchParams.get("tab")}
+        setupOnly={setupOnly}
+        notice={detailQuery.error ? (
+          <ErrorBlock
+            error={detailQuery.error}
+            onRetry={() => void detailQuery.reload()}
+            recoveryDetail={`The ${vulnIntegration.name} graph connector could not load; its findings feeds below still work.`}
+          />
+        ) : undefined}
+      />
+    );
+  }
   if (detailQuery.error) {
     return (
       <ErrorBlock
@@ -659,6 +770,34 @@ export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: bool
   const resourceTypeStats = connectorResourceTypeStats(connector);
   const catalogOnly = connectorIsCatalogOnly(connector);
   const setupAllowed = connectorSetupAllowed(connector);
+  const setupKind: SetupKind = vulnIntegration ? setupKindChoice ?? (setupAllowed && !catalogOnly ? "connector" : "feed") : "connector";
+  const reloadConnector = () => Promise.all([detailQuery.reload(), libraryQuery.reload()]).then(() => undefined);
+  const connectorSetup = !setupAllowed ? (
+    <CatalogSetupNotice connector={connector} />
+  ) : (
+    <ConnectorSetupForm
+      connector={connector}
+      tenantID={tenantID.trim()}
+      apiKey={apiKey}
+      credentialStores={credentialStores}
+      initialFramework={framework}
+      onConnected={reloadConnector}
+    />
+  );
+  const setupContent = vulnIntegration ? (
+    <div className="space-y-4">
+      <SetupKindChooser
+        integration={vulnIntegration}
+        connectorName={displayName}
+        selected={setupKind}
+        connectorAvailable={setupAllowed}
+        onSelect={setSetupKind}
+      />
+      {setupKind === "feed"
+        ? <VulnerabilityFeedSetupForm integration={vulnIntegration} canWrite={vulnFeeds.canWrite} onCreated={() => void vulnFeeds.query.reload()} />
+        : connectorSetup}
+    </div>
+  ) : connectorSetup;
 
   if (setupOnly) {
     const setupStats = [
@@ -678,7 +817,7 @@ export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: bool
                 Back to {displayName}
               </Link>
               <div className="flex items-start gap-3">
-                <ProviderMark connector={connector} />
+                <ProviderMark meta={meta} size="lg" />
                 <div className="min-w-0">
                   <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Connect {displayName}</h1>
                   <p className="mt-1 max-w-3xl text-[13px] leading-5 text-[var(--text-muted)]">
@@ -732,18 +871,7 @@ export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: bool
           </div>
         </section>
 
-        {!setupAllowed ? (
-          <CatalogSetupNotice connector={connector} />
-        ) : (
-          <ConnectorSetupForm
-            connector={connector}
-            tenantID={tenantID.trim()}
-            apiKey={apiKey}
-            credentialStores={credentialStores}
-            initialFramework={framework}
-            onConnected={() => Promise.all([detailQuery.reload(), libraryQuery.reload()]).then(() => undefined)}
-          />
-        )}
+        {setupContent}
       </div>
     );
   }
@@ -757,7 +885,7 @@ export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: bool
             Back to connectors
           </Link>
           <div className="flex items-start gap-3">
-            <ProviderMark connector={connector} />
+            <ProviderMark meta={meta} size="lg" />
             <div className="min-w-0">
               <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">{displayName}</h1>
               <p className="mt-1 max-w-3xl text-[13px] leading-5 text-[var(--text-muted)]">
@@ -799,7 +927,9 @@ export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: bool
       </div>
 
       <OperationsSummary connector={connector} summary={summary} secretStoreCount={readyStores.length} />
-      <AttentionNotice summary={summary} setupAllowed={setupAllowed} onSetup={() => setActiveTab("setup")} />
+      {!(summary.status === "not_configured" && vulnFeeds.health.total > 0) && (
+        <AttentionNotice summary={summary} setupAllowed={setupAllowed} onSetup={() => setActiveTab("setup")} />
+      )}
 
       <section className="surface-panel p-4">
         <div className="grid gap-3 md:grid-cols-[minmax(220px,0.6fr)_minmax(0,1fr)]">
@@ -885,6 +1015,14 @@ export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: bool
               )}
             </div>
           </Panel>
+          {vulnIntegration && (
+            <VulnerabilityFeedsSummaryPanel
+              integration={vulnIntegration}
+              health={vulnFeeds.health}
+              onManage={() => setActiveTab("connections")}
+              onSetup={() => { setSetupKind("feed"); setActiveTab("setup"); }}
+            />
+          )}
           <CatalogDefinitionPanel connector={connector} />
           <Panel title="Recent Activity" action={<span className="text-[12px] text-[var(--text-muted)]">{activity.slice(0, 5).length} events</span>}>
             <ConnectorActivityTable activity={activity.slice(0, 5)} />
@@ -892,24 +1030,24 @@ export function ConnectorDetailContent({ setupOnly = false }: { setupOnly?: bool
         </div>
       )}
 
-      {activeTab === "setup" && (!setupAllowed ? (
-        <CatalogSetupNotice connector={connector} />
-      ) : (
-        <ConnectorSetupForm
-          connector={connector}
-          tenantID={tenantID.trim()}
-          apiKey={apiKey}
-          credentialStores={credentialStores}
-          initialFramework={framework}
-          onConnected={() => Promise.all([detailQuery.reload(), libraryQuery.reload()]).then(() => undefined)}
-        />
-      ))}
+      {activeTab === "setup" && setupContent}
 
       {activeTab === "connections" && (
-        <Panel title="Connections" action={<span className="text-[12px] text-[var(--text-muted)]">{connections.length} shown</span>}>
-          <ResultLimitNotice className="mb-3" loaded={connections.length} meta={boundedConnectionRows.meta} limit={GRC_DETAIL_LIMIT} noun="connections" />
-          <ConnectionsTable connections={connections} activeRuntimeID={runtimeID} />
-        </Panel>
+        <div className="space-y-4">
+          <Panel title="Connections" action={<span className="text-[12px] text-[var(--text-muted)]">{connections.length} shown</span>}>
+            <ResultLimitNotice className="mb-3" loaded={connections.length} meta={boundedConnectionRows.meta} limit={GRC_DETAIL_LIMIT} noun="connections" />
+            <ConnectionsTable connections={connections} activeRuntimeID={runtimeID} />
+          </Panel>
+          {vulnIntegration && (
+            <VulnerabilityFeedsPanel
+              feeds={vulnFeeds.feeds}
+              canWrite={vulnFeeds.canWrite}
+              onChanged={() => void vulnFeeds.query.reload()}
+              loading={vulnFeeds.query.loading && !vulnFeeds.query.data}
+              error={vulnFeeds.query.error}
+            />
+          )}
+        </div>
       )}
 
       {activeTab === "activity" && (
