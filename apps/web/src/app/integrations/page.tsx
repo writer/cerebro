@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Bot,
-  Bug,
   CheckCircle2,
   FileJson2,
   PlugZap,
@@ -16,6 +15,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import ProviderMark from "@/components/connectors/ProviderMark";
 import { Badge, EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, Panel, ResultLimitNotice } from "@/components/grc/Primitives";
 import { extractRecords, withQuery } from "@/lib/cerebro-data";
 import { useConnectorLibraryQuery } from "@/lib/connector-library-query";
@@ -23,7 +23,6 @@ import { useGRCQuery, grcPath } from "@/lib/grc-client";
 import { grcBoundedRows } from "@/lib/grc-list";
 import { runtimeStateForError } from "@/lib/runtime-state";
 import {
-  ConnectorCatalogEntry,
   ConnectorDefinition,
   ConnectorDefinitionListResponse,
   connectorDefinitionBlockingChecks,
@@ -32,7 +31,9 @@ import {
   connectorDisplayMetadata,
   connectorDisplayName,
   connectorIsCatalogOnly,
+  connectorSearchText,
   connectorSetupAllowed,
+  type ConnectorDisplayMetadata,
 } from "@/lib/connectors";
 import {
   buildConnectorCards,
@@ -44,7 +45,6 @@ import {
   connectorResourceTypeStats,
   connectorResourceTypes,
   connectorRuntimeTotal,
-  filterConnectorCards,
   providerAPIProofMetrics,
   providerAPIProofQueue,
   readinessDescriptions,
@@ -57,9 +57,19 @@ import {
   type CredentialStoreListResponse,
   type SourceCredentialHealth,
 } from "@/lib/credential-stores";
-import { VulnerabilityFeedsSection } from "./vulnerability-feeds";
+import {
+  vulnerabilityFeedHealth,
+  vulnerabilityIntegrationDisplayMetadata,
+  vulnerabilityIntegrationForConnector,
+  vulnerabilityIntegrationForProfile,
+  vulnerabilityIntegrations,
+  vulnerabilityIntegrationSearchText,
+  vulnerabilityTransportLabel,
+  type VulnerabilityIntegration,
+} from "@/lib/vulnerability-integrations";
+import type { VulnerabilityProfile } from "@/lib/vulnerabilities";
 
-type IntegrationTab = "connected" | "attention" | "available" | "vuln";
+type IntegrationTab = "connected" | "attention" | "available";
 
 type ConnectorRuntimeHealthResponse = {
   runtimes?: unknown[];
@@ -73,15 +83,17 @@ const integrationTabs: Array<{ id: IntegrationTab; label: string; icon: ReactNod
   { id: "connected", label: "Connected", icon: <CheckCircle2 className="h-4 w-4" /> },
   { id: "attention", label: "Needs attention", icon: <AlertTriangle className="h-4 w-4" /> },
   { id: "available", label: "Available", icon: <PlugZap className="h-4 w-4" /> },
-  { id: "vuln", label: "Vulnerability feeds", icon: <Bug className="h-4 w-4" /> },
 ];
 
 const tabEmptyCopy: Record<IntegrationTab, string> = {
   attention: "Every connected integration is healthy.",
   available: "No more integrations are available to connect.",
   connected: "Nothing is connected yet. Open Available to add your first integration.",
-  vuln: "No vulnerability feeds yet. Add a scanner feed and its records will populate the Vulnerabilities dashboard.",
 };
+
+// Links from before vulnerability feeds joined the main list land on the
+// tab where their integrations now appear.
+const legacyTabAliases: Record<string, IntegrationTab> = { vuln: "available" };
 
 // Status words a person can act on, rather than the runtime's internal readiness names.
 const statusPill: Record<SourceReadiness, { label: string; className: string; dot: string }> = {
@@ -114,27 +126,18 @@ function needsAttention(card: ConnectorCard, credential?: SourceCredentialHealth
   return (status !== "healthy" && status !== "not_configured") || (credential !== undefined && credential.state !== "ok");
 }
 
-function tabMatches(tab: IntegrationTab, card: ConnectorCard, credential?: SourceCredentialHealth) {
-  if (tab === "connected") return isConnected(card);
-  if (tab === "attention") return needsAttention(card, credential);
-  return !isConnected(card);
+function tabMatches(tab: IntegrationTab, tile: IntegrationTileModel) {
+  if (tab === "connected") return tile.connected;
+  if (tab === "attention") return tile.attention;
+  return !tile.connected;
 }
 
-function ProviderMark({ connector }: { connector: ConnectorCatalogEntry }) {
-  const meta = connectorDisplayMetadata(connector);
-  return (
-    <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 ${meta.accentClass}`}>
-      <span className="text-[12px] font-bold tracking-tight">{meta.logoText}</span>
-    </div>
-  );
-}
-
-function StatusPill({ status }: { status: SourceReadiness }) {
+function StatusPill({ status, label }: { status: SourceReadiness; label?: string }) {
   const pill = statusPill[status];
   return (
     <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill.className}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${pill.dot}`} />
-      {pill.label}
+      {label || pill.label}
     </span>
   );
 }
@@ -158,65 +161,178 @@ function credentialValue(credential: SourceCredentialHealth) {
   return credential.state === "ok" && credential.referenceOnly ? "Referenced" : credentialLabels[credential.state];
 }
 
-function IntegrationTile({ card, credential }: { card: ConnectorCard; credential?: SourceCredentialHealth }) {
-  const status = compactConnectorStatus(card);
-  const meta = connectorDisplayMetadata(card);
-  const connected = isConnected(card);
-  const total = connectorRuntimeTotal(card);
-  const healthy = connectorHealthyTotal(card);
+type TileStat = { label: string; value: ReactNode; detail?: ReactNode; attention?: boolean };
+
+// One tile per integration. A vendor with both a Source CDK connector and a
+// vulnerability findings feed gets a single tile that reflects both.
+type IntegrationTileModel = {
+  key: string;
+  name: string;
+  meta: ConnectorDisplayMetadata;
+  href: string;
+  connected: boolean;
+  attention: boolean;
+  rank: number;
+  status: SourceReadiness;
+  statusLabel?: string;
+  stats: TileStat[];
+  description: string;
+  capabilities: string[];
+  issue: string;
+  footer: string;
+  searchText: string;
+};
+
+const readinessSeverity: Record<SourceReadiness, number> = { not_configured: 0, healthy: 1, needs_refresh: 2, poor: 3, bad: 4 };
+
+function latestTimestamp(...values: Array<string | undefined>) {
+  return values.filter((value): value is string => Boolean(value)).sort().at(-1);
+}
+
+function connectorTileModel(
+  card: ConnectorCard,
+  credential: SourceCredentialHealth | undefined,
+  integration: VulnerabilityIntegration | undefined,
+  feeds: VulnerabilityProfile[],
+): IntegrationTileModel {
+  const connectorStatus = compactConnectorStatus(card);
+  const connectorConnected = isConnected(card);
+  const feedHealth = vulnerabilityFeedHealth(feeds);
+  const feedConnected = feeds.length > 0;
+  const connected = connectorConnected || feedConnected;
   const credentialProblem = credential !== undefined && credential.state !== "ok";
-  const runtimeProblem = connected && status !== "healthy";
-  const resourceTypeCount = connectorResourceTypeStats(card).resourceTypes;
-  const capabilities = connectorCapabilities(card, 3);
-  const lastActivity = card.coverage?.latest_activity_at;
+  const runtimeProblem = connectorConnected && connectorStatus !== "healthy";
+  const feedProblem = feedHealth.attention > 0;
+
+  const effectiveConnectorStatus: SourceReadiness = connectorConnected ? connectorStatus : "not_configured";
+  const feedWorse = feedConnected && readinessSeverity[feedHealth.status] > readinessSeverity[effectiveConnectorStatus];
+  const status = feedWorse ? feedHealth.status : effectiveConnectorStatus;
+  const statusLabel = feedWorse ? feedHealth.label : undefined;
+
+  const total = connectorRuntimeTotal(card) + feedHealth.total;
+  const healthy = connectorHealthyTotal(card) + feedHealth.healthy;
+  const lastActivity = latestTimestamp(card.coverage?.latest_activity_at, feedHealth.lastDeliveryAt);
+  const stats: TileStat[] = connected
+    ? [
+        { label: "Connections", value: `${healthy}/${total} healthy`, attention: healthy < total },
+        { label: "Last sync", value: lastActivity ? shortDate(lastActivity) : "Never", attention: !lastActivity },
+        credential
+          ? {
+              label: "Credential",
+              value: credentialValue(credential),
+              detail: credential.lastValidatedAt ? `checked ${shortDate(credential.lastValidatedAt)}` : credential.stores.join(", "),
+              attention: credentialProblem,
+            }
+          : feedConnected && !connectorConnected
+            ? { label: "Delivery", value: feedDeliveryLabel(feeds) }
+            : { label: "Credential", value: "Unknown" },
+      ]
+    : [];
 
   const issue = credentialProblem
     ? `Credential: ${credential?.detail || credentialLabels[credential.state]}`
     : runtimeProblem
-      ? card.coverage?.next_action || card.nextAction || readinessDescriptions[status]
-      : "";
-  const href = connectorPath(card.source_id, { tab: !connected || credentialProblem ? "setup" : undefined });
-  const action = !connected ? "Connect" : credentialProblem || runtimeProblem ? "Fix" : "Manage";
+      ? card.coverage?.next_action || card.nextAction || readinessDescriptions[connectorStatus]
+      : feedProblem
+        ? feedHealth.issue ?? ""
+        : "";
+  const attention = needsAttention(card, credential) || feedProblem;
+  const tab = !connected || credentialProblem ? "setup" : feedProblem && !runtimeProblem ? "connections" : undefined;
+  const resourceTypeCount = connectorResourceTypeStats(card).resourceTypes;
+  const meta = connectorDisplayMetadata(card);
+  const capabilities = connectorCapabilities(card, 3).map(connectorCapabilityLabel);
 
+  return {
+    key: card.source_id,
+    name: connectorDisplayName(card),
+    meta,
+    href: connectorPath(card.source_id, { tab }),
+    connected,
+    attention,
+    rank: credential?.state === "failing" || status === "bad" ? 2 : attention ? 1 : 0,
+    status,
+    statusLabel,
+    stats,
+    description: card.description || integration?.description || meta.category,
+    capabilities: integration && capabilities.length === 0 ? integration.capabilities : capabilities,
+    issue,
+    footer: resourceTypeCount > 0 ? `Collects ${resourceTypeCount} resource type${resourceTypeCount === 1 ? "" : "s"}` : integration ? "Findings land in Vulnerabilities" : "",
+    searchText: [
+      connectorSearchText(card),
+      card.nextAction,
+      meta.category,
+      integration ? vulnerabilityIntegrationSearchText(integration, feeds) : "",
+    ].join(" ").toLowerCase(),
+  };
+}
+
+function feedDeliveryLabel(feeds: VulnerabilityProfile[]) {
+  const labels = Array.from(new Set(feeds.map((feed) => vulnerabilityTransportLabel(feed.pull_kind))));
+  return labels.length === 1 ? labels[0] : `${labels.length} methods`;
+}
+
+function vulnerabilityTileModel(integration: VulnerabilityIntegration, feeds: VulnerabilityProfile[]): IntegrationTileModel {
+  const health = vulnerabilityFeedHealth(feeds);
+  const connected = feeds.length > 0;
+  const attention = health.attention > 0;
+  return {
+    key: integration.id,
+    name: integration.name,
+    meta: vulnerabilityIntegrationDisplayMetadata(integration),
+    href: connectorPath(integration.id, { tab: !connected ? "setup" : attention ? "connections" : undefined }),
+    connected,
+    attention,
+    rank: health.status === "bad" ? 2 : attention ? 1 : 0,
+    status: health.status,
+    statusLabel: connected ? health.label : undefined,
+    stats: connected
+      ? [
+          { label: "Feeds", value: `${health.healthy}/${health.total} healthy`, attention: health.healthy < health.total },
+          { label: "Last sync", value: health.lastDeliveryAt ? shortDate(health.lastDeliveryAt) : "Never", attention: !health.lastDeliveryAt },
+          { label: "Delivery", value: feedDeliveryLabel(feeds) },
+        ]
+      : [],
+    description: integration.description,
+    capabilities: integration.capabilities,
+    issue: attention ? health.issue ?? "" : "",
+    footer: "Findings land in Vulnerabilities",
+    searchText: vulnerabilityIntegrationSearchText(integration, feeds),
+  };
+}
+
+function IntegrationTile({ tile }: { tile: IntegrationTileModel }) {
+  const action = !tile.connected ? "Connect" : tile.issue ? "Fix" : "Manage";
   return (
     <Link
-      href={href}
+      href={tile.href}
+      data-integration={tile.key}
       className="group surface-panel flex h-full flex-col p-4 transition hover:-translate-y-0.5 hover:border-[color:var(--border-strong)] hover:shadow-[var(--shadow-md)]"
     >
       <div className="flex items-start gap-3">
-        <ProviderMark connector={card} />
+        <ProviderMark meta={tile.meta} />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <h3 className="truncate text-[15px] font-semibold leading-5 text-[var(--text-primary)]">{connectorDisplayName(card)}</h3>
-            <StatusPill status={connected ? status : "not_configured"} />
+            <h3 className="truncate text-[15px] font-semibold leading-5 text-[var(--text-primary)]">{tile.name}</h3>
+            <StatusPill status={tile.connected ? tile.status : "not_configured"} label={tile.connected ? tile.statusLabel : undefined} />
           </div>
-          <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">{meta.category}</div>
+          <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">{tile.meta.category}</div>
         </div>
       </div>
 
-      {connected ? (
+      {tile.connected ? (
         <div className="mt-4 grid grid-cols-3 gap-3 rounded-lg bg-[var(--surface-muted)] px-3 py-2.5">
-          <Stat label="Connections" value={`${healthy}/${total} healthy`} attention={healthy < total} />
-          <Stat label="Last sync" value={lastActivity ? shortDate(lastActivity) : "Never"} attention={!lastActivity} />
-          {credential ? (
-            <Stat
-              label="Credential"
-              value={credentialValue(credential)}
-              detail={credential.lastValidatedAt ? `checked ${shortDate(credential.lastValidatedAt)}` : credential.stores.join(", ")}
-              attention={credentialProblem}
-            />
-          ) : (
-            <Stat label="Credential" value="Unknown" />
-          )}
+          {tile.stats.map((stat) => (
+            <Stat key={stat.label} label={stat.label} value={stat.value} detail={stat.detail} attention={stat.attention} />
+          ))}
         </div>
       ) : (
         <>
-          <p className="mt-3 line-clamp-2 text-[13px] leading-5 text-[var(--text-secondary)]">{card.description || meta.category}</p>
-          {capabilities.length > 0 && (
+          <p className="mt-3 line-clamp-2 text-[13px] leading-5 text-[var(--text-secondary)]">{tile.description}</p>
+          {tile.capabilities.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {capabilities.map((capability) => (
+              {tile.capabilities.map((capability) => (
                 <span key={capability} className="rounded-md bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)]">
-                  {connectorCapabilityLabel(capability)}
+                  {capability}
                 </span>
               ))}
             </div>
@@ -224,17 +340,15 @@ function IntegrationTile({ card, credential }: { card: ConnectorCard; credential
         </>
       )}
 
-      {issue && (
+      {tile.issue && (
         <div className="mt-3 flex items-start gap-2 text-[12px] leading-5 text-amber-800 dark:text-amber-200">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span className="line-clamp-2">{issue}</span>
+          <span className="line-clamp-2">{tile.issue}</span>
         </div>
       )}
 
       <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-[12px]">
-        <span className="text-[var(--text-muted)]">
-          {resourceTypeCount > 0 ? `Collects ${resourceTypeCount} resource type${resourceTypeCount === 1 ? "" : "s"}` : ""}
-        </span>
+        <span className="text-[var(--text-muted)]">{tile.footer}</span>
         <span className={`inline-flex items-center gap-1 font-semibold ${action === "Fix" ? "text-amber-700 dark:text-amber-200" : "text-[var(--primary)]"}`}>
           {action}
           <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
@@ -423,9 +537,9 @@ export default function IntegrationsPage() {
   // Viewers without connector-credentials:read get an error here; tiles then
   // show the credential as unknown rather than failing the page.
   const credentialStoresQuery = useGRCQuery<CredentialStoreListResponse>(withQuery("/credential-stores", { limit: 1000 }));
-  // Feeds count for the Vulnerability feeds tab. Same query key as the feeds
-  // section, so react-query serves both from one request.
-  const vulnProfilesQuery = useGRCQuery<{ profiles: Array<{ id: string }> }>(grcPath("/vulnerabilities/profiles"));
+  // Viewers without vulnerabilities:read get an error here; vulnerability
+  // integrations then show as not connected rather than failing the page.
+  const vulnProfilesQuery = useGRCQuery<{ profiles: VulnerabilityProfile[] }>(grcPath("/vulnerabilities/profiles"));
   const credentialHealth = useMemo(() => sourceCredentialHealth(credentialStoresQuery.data), [credentialStoresQuery.data]);
 
   const runtimeSummaries = useMemo(
@@ -437,36 +551,47 @@ export default function IntegrationsPage() {
     [libraryQuery.data, runtimeSummaries],
   );
 
-  const credentialFor = (card: ConnectorCard) => (isConnected(card) ? credentialHealth.get(card.source_id) : undefined);
-  const tab = (integrationTabs.some((item) => item.id === tabValue) ? tabValue : "connected") as IntegrationTab;
+  const tiles = useMemo(() => {
+    const feedsByIntegration = new Map<string, VulnerabilityProfile[]>();
+    for (const profile of vulnProfilesQuery.data?.profiles ?? []) {
+      const id = vulnerabilityIntegrationForProfile(profile).id;
+      feedsByIntegration.set(id, [...(feedsByIntegration.get(id) ?? []), profile]);
+    }
+    const merged = new Set<string>();
+    const connectorTiles = cards.map((card) => {
+      const integration = vulnerabilityIntegrationForConnector(card.source_id);
+      if (integration) merged.add(integration.id);
+      const credential = isConnected(card) ? credentialHealth.get(card.source_id) : undefined;
+      return connectorTileModel(card, credential, integration, integration ? feedsByIntegration.get(integration.id) ?? [] : []);
+    });
+    const feedTiles = vulnerabilityIntegrations
+      .filter((integration) => !merged.has(integration.id))
+      .map((integration) => vulnerabilityTileModel(integration, feedsByIntegration.get(integration.id) ?? []));
+    return [...connectorTiles, ...feedTiles];
+  }, [cards, credentialHealth, vulnProfilesQuery.data]);
+
+  const tab: IntegrationTab = integrationTabs.some((item) => item.id === tabValue)
+    ? (tabValue as IntegrationTab)
+    : legacyTabAliases[tabValue] ?? "connected";
   const counts = useMemo(
     () => integrationTabs.reduce(
-      (acc, item) => ({
-        ...acc,
-        [item.id]: item.id === "vuln"
-          ? (vulnProfilesQuery.data?.profiles ?? []).length
-          : cards.filter((card) => tabMatches(item.id, card, isConnected(card) ? credentialHealth.get(card.source_id) : undefined)).length,
-      }),
+      (acc, item) => ({ ...acc, [item.id]: tiles.filter((tile) => tabMatches(item.id, tile)).length }),
       {} as Record<IntegrationTab, number>,
     ),
-    [cards, credentialHealth, vulnProfilesQuery.data],
+    [tiles],
   );
 
-  const visibleCards = useMemo(() => {
-    const rank = (card: ConnectorCard) => {
-      const credential = isConnected(card) ? credentialHealth.get(card.source_id) : undefined;
-      if (credential?.state === "failing" || compactConnectorStatus(card) === "bad") return 2;
-      return needsAttention(card, credential) ? 1 : 0;
-    };
-    const scoped = cards.filter((card) => tabMatches(tab, card, isConnected(card) ? credentialHealth.get(card.source_id) : undefined));
-    return filterConnectorCards(scoped, query, "all")
-      .map((card, index) => ({ card, index, rank: rank(card) }))
-      .sort((a, b) => b.rank - a.rank || a.index - b.index)
-      .map((entry) => entry.card);
-  }, [cards, credentialHealth, query, tab]);
+  const visibleTiles = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return tiles
+      .filter((tile) => tabMatches(tab, tile) && (!needle || tile.searchText.includes(needle)))
+      .map((tile, index) => ({ tile, index }))
+      .sort((a, b) => b.tile.rank - a.tile.rank || a.index - b.index)
+      .map((entry) => entry.tile);
+  }, [tiles, query, tab]);
   const bounded = useMemo(
-    () => grcBoundedRows({ rows: visibleCards, limit: INTEGRATION_RENDER_LIMIT, total: visibleCards.length }),
-    [visibleCards],
+    () => grcBoundedRows({ rows: visibleTiles, limit: INTEGRATION_RENDER_LIMIT, total: visibleTiles.length }),
+    [visibleTiles],
   );
 
   const loading = (libraryQuery.loading && !libraryQuery.data) || (runtimeHealthQuery.loading && !runtimeHealthQuery.data);
@@ -479,6 +604,7 @@ export default function IntegrationsPage() {
     void runtimeHealthQuery.reload();
     void definitionsQuery.reload();
     void credentialStoresQuery.reload();
+    void vulnProfilesQuery.reload();
   };
 
   return (
@@ -529,25 +655,21 @@ export default function IntegrationsPage() {
         />
       )}
 
-      {tab === "vuln" ? (
-        <VulnerabilityFeedsSection query={query} />
-      ) : (
-        !loading && (
-          <section aria-label="Integrations" className="space-y-3">
-            {bounded.rows.length < visibleCards.length && (
-              <ResultLimitNotice loaded={bounded.rows.length} meta={bounded.meta} limit={INTEGRATION_RENDER_LIMIT} noun="integrations" />
-            )}
-            {bounded.rows.length > 0 ? (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {bounded.rows.map((card) => (
-                  <IntegrationTile key={card.source_id} card={card} credential={credentialFor(card)} />
-                ))}
-              </div>
-            ) : (
-              <EmptyBlock label={query.trim() ? `No integrations match "${query.trim()}".` : tabEmptyCopy[tab]} />
-            )}
-          </section>
-        )
+      {!loading && (
+        <section aria-label="Integrations" className="space-y-3">
+          {bounded.rows.length < visibleTiles.length && (
+            <ResultLimitNotice loaded={bounded.rows.length} meta={bounded.meta} limit={INTEGRATION_RENDER_LIMIT} noun="integrations" />
+          )}
+          {bounded.rows.length > 0 ? (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {bounded.rows.map((tile) => (
+                <IntegrationTile key={tile.key} tile={tile} />
+              ))}
+            </div>
+          ) : (
+            <EmptyBlock label={query.trim() ? `No integrations match "${query.trim()}".` : tabEmptyCopy[tab]} />
+          )}
+        </section>
       )}
 
       <details className="surface-panel overflow-hidden">

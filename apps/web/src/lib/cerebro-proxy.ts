@@ -15,6 +15,9 @@ const API_BASE =
   "http://localhost:8080";
 
 const RUST_RUNTIME_HEALTH_PATH = "v1/source-runtimes/health";
+// The /v1 alias exists only on the Rust platform; without it the Go API serves
+// the same response at its unversioned path.
+const GO_RUNTIME_HEALTH_PATH = "source-runtimes/health";
 const RUST_PRODUCT_GRAPH_NEIGHBORHOOD_PATH = "platform/graph/neighborhood";
 const RUST_PRODUCT_GRAPH_PROVENANCE_PATH = "platform/graph/provenance";
 const RUST_ORGANIZATIONAL_GRAPH_SERVICE = "cerebro.graph.v1.OrganizationalGraphService";
@@ -275,12 +278,12 @@ export const rustOwnsWebAuthority = () =>
 export const buildCerebroUrl = (path: string, search = "") => {
   const normalizedPath = normalizeProxyPath(path);
   const rustPlatformBase = configuredRustPlatformApiBase();
-  const apiBase = rustPlatformBase && isRustPlatformPath(normalizedPath)
-    ? rustPlatformBase
-    : API_BASE;
+  const routedToRust = Boolean(rustPlatformBase) && isRustPlatformPath(normalizedPath);
+  const apiBase = routedToRust && rustPlatformBase ? rustPlatformBase : API_BASE;
+  const upstreamPath = !routedToRust && normalizedPath === RUST_RUNTIME_HEALTH_PATH ? GO_RUNTIME_HEALTH_PATH : normalizedPath;
   const base = new URL(apiBase.endsWith("/") ? apiBase : `${apiBase}/`);
   const basePath = base.pathname.endsWith("/") ? base.pathname.slice(0, -1) : base.pathname;
-  const pathSegments = normalizedPath
+  const pathSegments = upstreamPath
     .split("/")
     .filter(Boolean)
     .map((segment) => encodeURIComponent(segment));

@@ -454,6 +454,7 @@ export type ConnectorFieldSet = {
 
 export type ConnectorDisplayMetadata = {
   logoText: string;
+  logoSrc?: string;
   category: string;
   provider: string;
   accentClass: string;
@@ -1144,6 +1145,9 @@ const connectorDisplayCatalog: Record<string, ConnectorDisplayMetadata> = {
   google_workspace: { logoText: "GW", category: "Identity and workspace", provider: "Google Workspace", accentClass: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-100 dark:ring-emerald-500/25" },
   okta: { logoText: "Ok", category: "Identity provider", provider: "Okta", accentClass: "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-100 dark:ring-indigo-500/25" },
   openai: { logoText: "OAI", category: "AI platform", provider: "OpenAI", accentClass: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-100 dark:ring-emerald-500/25" },
+  tenable_io: { logoText: "Tn", category: "Vulnerability management", provider: "Tenable", accentClass: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-100 dark:ring-sky-500/25" },
+  trivy: { logoText: "Tv", category: "Vulnerability management", provider: "Aqua Security Trivy", accentClass: "bg-cyan-50 text-cyan-700 ring-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-100 dark:ring-cyan-500/25" },
+  vulnview: { logoText: "VV", logoSrc: "/integration-logos/vulnview.png", category: "Vulnerability management", provider: "VulnView", accentClass: "bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-100 dark:ring-violet-500/25" },
 };
 
 const defaultFieldSet: ConnectorFieldSet = {

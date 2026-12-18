@@ -163,6 +163,15 @@ describe("cerebro proxy cache headers", () => {
     expect(new Set([tenantAUserOne, tenantAUserTwo, tenantBUserOne]).size).toBe(3);
   });
 
+  it("serves runtime health from the Go API path when no Rust platform is configured", () => {
+    vi.stubEnv("CEREBRO_RUST_PLATFORM_API_BASE", "");
+
+    const target = buildCerebroUrl("/v1/source-runtimes/health", "?limit=500");
+    expect(target.pathname).toBe("/source-runtimes/health");
+    expect(target.search).toBe("?limit=500");
+    expect(buildCerebroUrl("/source-runtimes/health").pathname).toBe("/source-runtimes/health");
+  });
+
   it("routes only Rust-owned public reads to the configured Rust platform origin", () => {
     vi.stubEnv("CEREBRO_RUST_PLATFORM_API_BASE", "http://rust-platform.internal:8080");
 

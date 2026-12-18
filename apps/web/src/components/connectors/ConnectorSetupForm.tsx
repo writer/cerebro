@@ -159,7 +159,7 @@ function MethodTabs({
   );
 }
 
-function SetupStep({
+export function SetupStep({
   index,
   title,
   icon,
