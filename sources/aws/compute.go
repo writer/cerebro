@@ -593,6 +593,7 @@ func ecsTaskEvent(settings settings, record awsECSTask) (*primitives.Event, erro
 		"cluster_arn":                record.ClusterARN,
 		"cluster_name":               path.Base(record.ClusterARN),
 		"capacity_provider_name":     awssdk.ToString(task.CapacityProviderName),
+		"container_image_digests":    strings.Join(ecsTaskContainerImageDigestRefs(task.Containers), ","),
 		"cpu":                        awssdk.ToString(task.Cpu),
 		"desired_status":             awssdk.ToString(task.DesiredStatus),
 		"domain":                     settings.accountID,
@@ -1315,6 +1316,28 @@ func ecsContainerImages(definitions []ecstypes.ContainerDefinition) []string {
 		}
 	}
 	return cleanStrings(images)
+}
+
+// ecsTaskContainerImageDigestRefs returns repository@digest references for the
+// images a task is actually running, so tag-based task definitions can still be
+// matched to the digest-keyed images vulnerability scanners report on.
+func ecsTaskContainerImageDigestRefs(containers []ecstypes.Container) []string {
+	refs := make([]string, 0, len(containers))
+	for _, container := range containers {
+		image := strings.TrimSpace(awssdk.ToString(container.Image))
+		digest := strings.TrimSpace(awssdk.ToString(container.ImageDigest))
+		if image == "" || digest == "" {
+			continue
+		}
+		if at := strings.Index(image, "@"); at >= 0 {
+			image = image[:at]
+		}
+		if colon := strings.LastIndex(image, ":"); colon > strings.LastIndex(image, "/") {
+			image = image[:colon]
+		}
+		refs = append(refs, image+"@"+digest)
+	}
+	return cleanStrings(refs)
 }
 
 func ecsCompatibilities(values []ecstypes.Compatibility) []string {
