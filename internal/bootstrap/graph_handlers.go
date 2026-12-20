@@ -444,7 +444,7 @@ func (a *App) attackPaths() attackpaths.Handler {
 func (a *App) mcpAttackPaths(r *http.Request, name string, args map[string]any) (any, error) {
 	value, limit, err := a.attackPaths().CallTool(r.Context(), name, args)
 	if err != nil || limit == 0 {
-		return value, err
+		return map[string]any(value), err
 	}
-	return mcpAddResponseMetadata(value, mcpResponseMetadata(limit, mcpMapArrayCount(value, "paths"), nil)), nil
+	return mcpAddResponseMetadata(map[string]any(value), mcpResponseMetadata(limit, mcpMapArrayCount(map[string]any(value), "paths"), nil)), nil
 }

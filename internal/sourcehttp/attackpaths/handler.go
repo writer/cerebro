@@ -17,6 +17,7 @@ import (
 	"github.com/writer/cerebro/internal/attackpath"
 	"github.com/writer/cerebro/internal/graphquery"
 	"github.com/writer/cerebro/internal/mcpoperations"
+	"github.com/writer/cerebro/internal/ports"
 )
 
 // MCP tool names served by this package.
@@ -53,9 +54,9 @@ type Handler struct {
 	writeError ErrorWriter
 }
 
-// NewHandler builds a handler. state is the optional StateStore; when it can
-// read asset risk models, paths are scored with the tenant's saved model.
-func NewHandler[S Service](service func() S, state any, scope Scope, writeError ErrorWriter) Handler {
+// NewHandler builds a handler. When the optional state store can read asset
+// risk models, paths are scored with the tenant's saved model.
+func NewHandler[S Service](service func() S, state ports.StateStore, scope Scope, writeError ErrorWriter) Handler {
 	models, _ := state.(assetrisk.ModelReader)
 	return Handler{service: func() Service { return service() }, models: models, scope: scope, writeError: writeError}
 }
@@ -162,9 +163,9 @@ func (h Handler) authorize(ctx context.Context, request graphquery.AttackPathReq
 	return request, nil
 }
 
-// CallTool runs one attack path MCP tool and returns its JSON-decoded result
+// CallTool runs one attack path MCP tool and returns its JSON object result
 // with the row limit applied, which is zero for the pivot summary.
-func (h Handler) CallTool(ctx context.Context, name string, args map[string]any) (any, int, error) {
+func (h Handler) CallTool(ctx context.Context, name string, args mcpoperations.StructuredContent) (mcpoperations.StructuredContent, int, error) {
 	if !IsTool(name) {
 		return nil, 0, fmt.Errorf("%w: unknown attack path tool %q", graphquery.ErrInvalidRequest, name)
 	}
@@ -217,7 +218,7 @@ func (h Handler) CallTool(ctx context.Context, name string, args map[string]any)
 	if err != nil {
 		return nil, 0, err
 	}
-	var decoded any
+	var decoded mcpoperations.StructuredContent
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		return nil, 0, err
 	}
@@ -305,7 +306,7 @@ func queryBool(query url.Values, key string) (bool, error) {
 	return parsed, nil
 }
 
-func stringArg(args map[string]any, key string) string {
+func stringArg(args mcpoperations.StructuredContent, key string) string {
 	value, ok := args[key]
 	if !ok || value == nil {
 		return ""
@@ -316,7 +317,7 @@ func stringArg(args map[string]any, key string) string {
 	return strings.TrimSpace(fmt.Sprint(value))
 }
 
-func boolArg(args map[string]any, key string) bool {
+func boolArg(args mcpoperations.StructuredContent, key string) bool {
 	switch typed := args[key].(type) {
 	case bool:
 		return typed
@@ -334,7 +335,7 @@ func boolArg(args map[string]any, key string) bool {
 	return false
 }
 
-func uint32Arg(args map[string]any, key string) (uint32, error) {
+func uint32Arg(args mcpoperations.StructuredContent, key string) (uint32, error) {
 	value, ok := args[key]
 	if !ok || value == nil || value == "" {
 		return 0, nil

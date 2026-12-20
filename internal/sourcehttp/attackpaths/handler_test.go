@@ -134,28 +134,33 @@ func TestHTTPRoutesAuthorizeTenantAndURNPivotsBeforeReading(t *testing.T) {
 	}
 }
 
+func callTool(t *testing.T, handler Handler, name string, args map[string]any) (map[string]any, int, error) {
+	t.Helper()
+	value, limit, err := handler.CallTool(context.Background(), name, args)
+	return value, limit, err
+}
+
 func TestCallToolResolvesTenantAndBoundsLimits(t *testing.T) {
 	service := &recordingService{}
 	handler := newTestHandler(service)
-	ctx := context.Background()
 
-	value, limit, err := handler.CallTool(ctx, ToolList, map[string]any{"limit": float64(500), "package": "openssl", "exploitable_only": "yes"})
+	value, limit, err := callTool(t, handler, ToolList, map[string]any{"limit": float64(500), "package": "openssl", "exploitable_only": "yes"})
 	if err != nil || limit != 100 {
 		t.Fatalf("list limit = %d, err = %v", limit, err)
 	}
-	if paths, _ := value.(map[string]any)["paths"].([]any); len(paths) != 1 {
+	if paths, _ := value["paths"].([]any); len(paths) != 1 {
 		t.Fatalf("list value = %#v", value)
 	}
 	if request := service.requests[0]; request.TenantID != "writer" || request.Limit != 100 || request.Pivots.PackageName != "openssl" || !request.Pivots.ExploitableOnly {
 		t.Fatalf("list request = %#v", request)
 	}
-	if _, limit, err = handler.CallTool(ctx, ToolList, map[string]any{}); err != nil || limit != 25 {
+	if _, limit, err = callTool(t, handler, ToolList, map[string]any{}); err != nil || limit != 25 {
 		t.Fatalf("default list limit = %d, err = %v", limit, err)
 	}
-	if _, limit, err = handler.CallTool(ctx, ToolExplain, map[string]any{"limit": "50", "vulnerability_id": "cve-2026-0001"}); err != nil || limit != 10 {
+	if _, limit, err = callTool(t, handler, ToolExplain, map[string]any{"limit": "50", "vulnerability_id": "cve-2026-0001"}); err != nil || limit != 10 {
 		t.Fatalf("explain limit = %d, err = %v", limit, err)
 	}
-	if _, limit, err = handler.CallTool(ctx, ToolPivots, map[string]any{"limit": "not-a-number"}); err != nil || limit != 0 {
+	if _, limit, err = callTool(t, handler, ToolPivots, map[string]any{"limit": "not-a-number"}); err != nil || limit != 0 {
 		t.Fatalf("pivots limit = %d, err = %v", limit, err)
 	}
 	calls := len(service.calls)
@@ -163,16 +168,16 @@ func TestCallToolResolvesTenantAndBoundsLimits(t *testing.T) {
 		{"tenant_id": "other"},
 		{"asset_urn": "urn:cerebro:other:aws_ec2_instance:i-1"},
 	} {
-		if _, _, err := handler.CallTool(ctx, ToolList, args); !errors.Is(err, errForbidden) {
+		if _, _, err := callTool(t, handler, ToolList, args); !errors.Is(err, errForbidden) {
 			t.Fatalf("CallTool(%v) error = %v, want forbidden", args, err)
 		}
 	}
 	for _, args := range []map[string]any{{"limit": float64(1.5)}, {"limit": "0"}} {
-		if _, _, err := handler.CallTool(ctx, ToolList, args); !errors.Is(err, graphquery.ErrInvalidRequest) {
+		if _, _, err := callTool(t, handler, ToolList, args); !errors.Is(err, graphquery.ErrInvalidRequest) {
 			t.Fatalf("CallTool(%v) error = %v, want invalid request", args, err)
 		}
 	}
-	if _, _, err := handler.CallTool(ctx, "cerebro.attack_paths.delete", nil); !errors.Is(err, graphquery.ErrInvalidRequest) {
+	if _, _, err := callTool(t, handler, "cerebro.attack_paths.delete", nil); !errors.Is(err, graphquery.ErrInvalidRequest) {
 		t.Fatalf("unknown tool error = %v", err)
 	}
 	if len(service.calls) != calls {
