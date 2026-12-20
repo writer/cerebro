@@ -85,6 +85,7 @@ export default function ExplorePage() {
   const { actor, loading: userLoading } = useCurrentUser();
   const { tenantID, workspaceID } = useGRCScopeQueryState();
   const normalizedTenantID = tenantID.trim();
+  const vulnerablePathsHref = normalizedTenantID ? `/explore/paths?tenant_id=${encodeURIComponent(normalizedTenantID)}` : "/explore/paths";
   const normalizedWorkspaceID = workspaceID.trim();
   const invalidWorkspaceScope = Boolean(normalizedWorkspaceID && !normalizedTenantID);
   const scope = useMemo<GRCQueryScope>(() => ({
@@ -435,13 +436,22 @@ export default function ExplorePage() {
           title="Attack Graphs"
           description={viewpoint.question}
           action={
-            <AskAboutLink
-              variant="button"
-              question={`${viewpoint.question} Summarise what the graph shows.`}
-              title="Ask about this viewpoint"
-            >
-              Ask
-            </AskAboutLink>
+            <div className="flex items-center gap-2">
+              <Link
+                href={vulnerablePathsHref}
+                className="secondary-button inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px]"
+                data-vulnerable-paths-link
+              >
+                Vulnerable paths
+              </Link>
+              <AskAboutLink
+                variant="button"
+                question={`${viewpoint.question} Summarise what the graph shows.`}
+                title="Ask about this viewpoint"
+              >
+                Ask
+              </AskAboutLink>
+            </div>
           }
         />
 
@@ -558,6 +568,13 @@ export default function ExplorePage() {
         description={viewpoint.question}
         action={
           <div className="flex items-center gap-2">
+            <Link
+              href={vulnerablePathsHref}
+              className="secondary-button inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px]"
+              data-vulnerable-paths-link
+            >
+              Vulnerable paths
+            </Link>
             {selectedSeed && (
               <AskAboutLink
                 variant="button"

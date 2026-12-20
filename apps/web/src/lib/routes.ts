@@ -128,6 +128,13 @@ const commandOnlyNavLinks: NavigationEntry[] = [
     keywords: ["risk", "scoring", "model", "attack path", "asset value", "classification", "countermeasure", "exposure", "cvss", "epss", "kev"],
   },
   {
+    label: "Vulnerable Attack Paths",
+    href: "/explore/paths",
+    description: "Attack paths ranked by the exploitable vulnerabilities along them.",
+    section: "Operator",
+    keywords: ["attack paths", "attack graphs", "vulnerable", "exploitable", "cve", "package", "kev", "pivot", "privileged role", "blast radius"],
+  },
+  {
     label: "Integration Activation",
     href: "/integrations/activation",
     description: "Preview what an integration collects before you rely on it.",
