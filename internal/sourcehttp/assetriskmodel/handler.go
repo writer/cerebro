@@ -186,22 +186,7 @@ func (h Handler) GetPaths(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h Handler) effective(ctx context.Context, tenantID string) (ports.AssetRiskModel, bool, error) {
-	defaults := assetrisk.DefaultModel(tenantID)
-	if h.store == nil {
-		return defaults, false, nil
-	}
-	stored, err := h.store.GetAssetRiskModel(ctx, tenantID)
-	if err != nil {
-		if errors.Is(err, ports.ErrAssetRiskModelNotFound) {
-			return defaults, false, nil
-		}
-		return ports.AssetRiskModel{}, false, err
-	}
-	model, err := assetrisk.NormalizeModel(*stored)
-	if err != nil {
-		return ports.AssetRiskModel{}, false, err
-	}
-	return model, true, nil
+	return assetrisk.EffectiveModel(ctx, h.store, tenantID)
 }
 
 func (h Handler) tenant(ctx context.Context, requested string) (string, error) {

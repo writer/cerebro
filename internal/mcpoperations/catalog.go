@@ -68,6 +68,9 @@ func buildOperationRegistry() map[string]Operation {
 		expertRead("cerebro.graph.neighborhood", "graph", "graph neighborhood"),
 		expertRead("cerebro.graph.impact", "graph", "graph impact"),
 		expertRead("cerebro.graph.paths", "graph", "attack paths"),
+		expertRead("cerebro.attack_paths.list", "graph", "risk-ranked attack paths with workload vulnerabilities"),
+		expertRead("cerebro.attack_paths.pivots", "graph", "attack path counts by pivot"),
+		expertRead("cerebro.attack_paths.explain", "graph", "hop-by-hop attack path explanation with remediation"),
 		expertRead("cerebro.graph.facts.list", "graph-facts", "graph fact list"),
 		expertRead("cerebro.graph.facts.explain", "graph-facts", "graph fact explanation"),
 		expertRead("cerebro.graph.facts.trace", "graph-facts", "graph fact trace"),
@@ -234,7 +237,7 @@ func EnabledForToolsets(name string, enabled Toolsets) bool {
 func ToolsetForName(name string) string {
 	name = strings.TrimPrefix(strings.TrimSpace(name), "cerebro.")
 	switch {
-	case strings.HasPrefix(name, "graph."):
+	case strings.HasPrefix(name, "graph."), strings.HasPrefix(name, "attack_paths."):
 		return "graph"
 	case strings.HasPrefix(name, "risk."):
 		return "risk"

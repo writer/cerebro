@@ -632,6 +632,12 @@ func (app *App) mcpToolStructuredContent(r *http.Request, name string, args map[
 		return app.mcpGraphImpact(r, args)
 	case "cerebro.graph.paths":
 		return app.mcpGraphPaths(r, args)
+	case "cerebro.attack_paths.list":
+		return app.mcpAttackPathsList(r, args)
+	case "cerebro.attack_paths.pivots":
+		return app.mcpAttackPathsPivots(r, args)
+	case "cerebro.attack_paths.explain":
+		return app.mcpAttackPathsExplain(r, args)
 	case "cerebro.graph.facts.list":
 		return app.mcpGraphFactsList(r, args)
 	case "cerebro.graph.facts.explain":
@@ -2842,6 +2848,7 @@ func mcpTools() []mcpTool {
 	}
 	tools = append(tools, mcpAssessmentTools()...)
 	tools = append(tools, mcpVulnerabilityTools()...)
+	tools = append(tools, mcpAttackPathTools()...)
 	tools = append(tools, decisionPacketMCPTool())
 	for _, definition := range mcpoperations.TaskToolDefinitions(mcpoperations.TaskToolLimits{Evidence: maxMCPEvidenceLimit, Assets: maxMCPAssetLimit, Actions: riskplan.MaxCandidateLimit, Findings: maxMCPRiskLimit, ResourceRoots: maxMCPRiskActionRoots, Graph: maxMCPRiskActionGraph}) {
 		tools = append(tools, mcpTool{Name: definition.Name, Title: definition.Title, Description: definition.Description, InputSchema: definition.InputSchema, OutputSchema: mcpoperations.TaskOutputSchema(), Annotations: mcpReadOnlyAnnotations(definition.Title)})

@@ -1251,6 +1251,147 @@ export type AssuranceVerificationProof = {
   verified_at?: string;
 };
 
+export type AttackPath = {
+  access_relation?: string;
+  cloud_account?: AttackPathNode;
+  exposed_resource?: AttackPathNode;
+  exposure_edge?: AttackPathEdge;
+  ownerships?: { edge?: AttackPathEdge; owner?: AttackPathNode }[];
+  permission?: AttackPathNode;
+  permission_account_edge?: AttackPathEdge;
+  principal?: AttackPathNode;
+  privilege_edge?: AttackPathEdge;
+  public_principal?: AttackPathNode;
+  reach_relation?: string;
+  relation_chain?: string[];
+  resource_account_edge?: AttackPathEdge;
+  risk?: AttackPathRisk;
+  traversal_edges?: AttackPathEdge[];
+  vulnerabilities?: AttackPathVulnerability[];
+};
+
+export type AttackPathEdge = {
+  assertion_runtime_ids?: string[];
+  direction?: string;
+  from?: AttackPathNode;
+  observed_at?: string;
+  relation?: string;
+  source_event_id?: string;
+  source_id?: string;
+  source_runtime_id?: string;
+  to?: AttackPathNode;
+};
+
+export type AttackPathExplanation = {
+  filters?: AttackPathFilters;
+  paths?: ({ path?: AttackPath; remediation?: ({ description?: string; kind?: "patch_vulnerability" | "remove_exposure" | "reduce_privilege"; target_urn?: string })[]; risk?: AttackPathRisk; steps?: ({ node?: AttackPathNode; role?: "entry" | "exposed_resource" | "traversal" | "principal" | "permission"; vulnerabilities?: AttackPathVulnerability[] })[]; summary?: string })[];
+  risk_model_version?: string;
+  tenant_id?: string;
+  total_paths?: number;
+};
+
+export type AttackPathFilters = {
+  account_id?: string;
+  limit?: number;
+  pivots?: AttackPathPivots;
+  require_assertion_proof?: boolean;
+  runtime_id?: string;
+};
+
+export type AttackPathNode = {
+  entity_type?: string;
+  label?: string;
+  urn?: string;
+};
+
+export type AttackPathPivotBucket = {
+  entity_type?: string;
+  exploitable?: boolean;
+  label?: string;
+  max_score?: number;
+  paths?: number;
+  value?: string;
+};
+
+export type AttackPathPivotSummary = {
+  accounts?: AttackPathPivotBucket[];
+  entry_types?: AttackPathPivotBucket[];
+  exploitable_paths?: number;
+  exposed_resources?: AttackPathPivotBucket[];
+  filters?: AttackPathFilters;
+  levels?: Record<string, number>;
+  packages?: AttackPathPivotBucket[];
+  principals?: AttackPathPivotBucket[];
+  risk_model_version?: string;
+  sample_size?: number;
+  tenant_id?: string;
+  total_paths?: number;
+  truncated?: boolean;
+  vulnerabilities?: AttackPathPivotBucket[];
+  vulnerable_carriers?: AttackPathPivotBucket[];
+  vulnerable_paths?: number;
+};
+
+export type AttackPathPivots = {
+  asset_urn?: string;
+  entry_entity_type?: string;
+  exploitable_only?: boolean;
+  package?: string;
+  principal_urn?: string;
+  region?: string;
+  repository?: string;
+  vulnerability_id?: string;
+  vulnerable_only?: boolean;
+};
+
+export type AttackPathResult = {
+  counts?: { cloud_accounts?: number; exposed_resources?: number; paths?: number; privileged_principals?: number };
+  filters?: AttackPathFilters;
+  neighborhood_hint?: string;
+  paths?: AttackPath[];
+  risk_model_version?: string;
+  tenant_id?: string;
+  truncated?: boolean;
+};
+
+export type AttackPathRisk = {
+  exploit_probability?: number;
+  exploitable_vulnerabilities?: number;
+  hops?: ({ basis?: "model" | "model_exploit" | "structural"; from?: AttackPathNode; probability?: number; relation?: string; to?: AttackPathNode })[];
+  known_exploited_vulnerabilities?: number;
+  level?: "critical" | "high" | "medium" | "low";
+  model_version?: string;
+  probability?: number;
+  score?: number;
+  value?: number;
+  value_drivers?: string[];
+  vulnerability_count?: number;
+};
+
+export type AttackPathVulnerability = {
+  carrier?: AttackPathNode;
+  carrier_relation?: string;
+  cvss?: number;
+  drivers?: string[];
+  epss?: number;
+  exploit_available?: string;
+  exploit_probability?: number;
+  exploitable?: boolean;
+  fix_available?: string;
+  fixed_version?: string;
+  id?: string;
+  known_exploited?: boolean;
+  label?: string;
+  package?: string;
+  package_version?: string;
+  severity?: string;
+  source_id?: string;
+  source_runtime_id?: string;
+  status?: string;
+  step_urn?: string;
+  urn?: string;
+};
+
 export type AuditEventActorV1 = {
   id: string;
   kind: string;

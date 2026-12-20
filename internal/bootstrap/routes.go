@@ -405,6 +405,8 @@ func (app *App) registerGraphRoutes(mux *http.ServeMux) {
 	registerHTTPRoute(mux, "GET /platform/graph/person-access-paths", routeSurfacePlatformHTTP, app.handleGetPersonAccessPaths)
 	registerHTTPRoute(mux, "GET /platform/graph/effective-access-paths", routeSurfacePlatformHTTP, app.handleGetEffectiveAccessPaths)
 	registerHTTPRoute(mux, "GET /platform/graph/attack-paths", routeSurfacePlatformHTTP, app.handleGetAttackPaths)
+	registerHTTPRoute(mux, "GET /platform/graph/attack-paths/pivots", routeSurfacePlatformHTTP, app.handleGetAttackPathPivots)
+	registerHTTPRoute(mux, "GET /platform/graph/attack-paths/explain", routeSurfacePlatformHTTP, app.handleExplainAttackPaths)
 	registerHTTPRoute(mux, "GET /platform/graph/crown-jewel-rankings", routeSurfacePlatformHTTP, app.handleGetCrownJewelRankings)
 	registerHTTPRoute(mux, "GET /platform/graph/aws-public-endpoint-insights", routeSurfacePlatformHTTP, app.handleGetAWSPublicEndpointInsights)
 	registerHTTPRoute(mux, "GET /platform/graph/ingest-health", routeSurfacePlatformHTTP, app.handleCheckGraphIngestHealth)

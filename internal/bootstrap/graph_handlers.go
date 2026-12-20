@@ -224,29 +224,6 @@ func (a *App) handleGetAWSPublicEndpointInsights(w http.ResponseWriter, r *http.
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (a *App) handleGetAttackPaths(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.URL.Query().Get("tenant_id")
-	if err := authorizeTenantID(r.Context(), tenantID); err != nil {
-		writeGraphQueryError(w, err)
-		return
-	}
-	limit, err := uint32QueryParam(r, "limit")
-	if err != nil {
-		writeGraphQueryError(w, err)
-		return
-	}
-	result, err := a.graphQueryService().GetAttackPaths(r.Context(), graphquery.AttackPathRequest{
-		TenantID:  tenantID,
-		AccountID: r.URL.Query().Get("account_id"),
-		Limit:     limit,
-	})
-	if err != nil {
-		writeGraphQueryError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
-}
-
 func (a *App) handleGetPersonAccessPaths(w http.ResponseWriter, r *http.Request) {
 	tenantID := r.URL.Query().Get("tenant_id")
 	if err := authorizeTenantID(r.Context(), tenantID); err != nil {

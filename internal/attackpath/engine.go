@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/writer/cerebro/internal/assetrisk"
 	"github.com/writer/cerebro/internal/graphpaths"
 	"github.com/writer/cerebro/internal/ports"
 )
@@ -37,21 +38,28 @@ type Request struct {
 	RuntimeID             string
 	RequireAssertionProof bool
 	Limit                 uint32
+	Pivots                Pivots
+	// RiskModel scores paths; nil uses the built-in asset risk model.
+	RiskModel        *ports.AssetRiskModel
+	RiskModelVersion string
 }
 
 type Result struct {
-	TenantID        string  `json:"tenant_id"`
-	Filters         Filters `json:"filters"`
-	Counts          Counts  `json:"counts"`
-	Paths           []Path  `json:"paths"`
-	NeighborhoodURN string  `json:"neighborhood_hint,omitempty"`
+	TenantID         string  `json:"tenant_id"`
+	Filters          Filters `json:"filters"`
+	Counts           Counts  `json:"counts"`
+	Paths            []Path  `json:"paths"`
+	NeighborhoodURN  string  `json:"neighborhood_hint,omitempty"`
+	RiskModelVersion string  `json:"risk_model_version"`
+	Truncated        bool    `json:"truncated"`
 }
 
 type Filters struct {
-	AccountID             string `json:"account_id,omitempty"`
-	RuntimeID             string `json:"runtime_id,omitempty"`
-	RequireAssertionProof bool   `json:"require_assertion_proof,omitempty"`
-	Limit                 int    `json:"limit"`
+	AccountID             string  `json:"account_id,omitempty"`
+	RuntimeID             string  `json:"runtime_id,omitempty"`
+	RequireAssertionProof bool    `json:"require_assertion_proof,omitempty"`
+	Limit                 int     `json:"limit"`
+	Pivots                *Pivots `json:"pivots,omitempty"`
 }
 
 type Counts struct {
@@ -76,6 +84,10 @@ type Path struct {
 	TraversalEdges        []Edge      `json:"traversal_edges,omitempty"`
 	PrivilegeEdge         Edge        `json:"privilege_edge"`
 	PermissionAccountEdge Edge        `json:"permission_account_edge"`
+	// Vulnerabilities are open vulnerabilities on path workloads, ordered by
+	// the graph store's exploitability rank and bounded per path.
+	Vulnerabilities []Vulnerability `json:"vulnerabilities,omitempty"`
+	Risk            Risk            `json:"risk"`
 }
 
 // Ownership carries each observed owner assignment and the graph edge that
@@ -115,6 +127,11 @@ func (e *Engine) Traverse(ctx context.Context, request Request) (*Result, error)
 	if tenantID == "" {
 		return nil, fmt.Errorf("%w: tenant_id is required", ErrInvalidRequest)
 	}
+	pivots, err := NormalizePivots(request.Pivots)
+	if err != nil {
+		return nil, err
+	}
+	model, modelVersion := riskModel(tenantID, request)
 	limit := NormalizeLimit(request.Limit)
 	result := &Result{
 		TenantID: tenantID,
@@ -124,6 +141,10 @@ func (e *Engine) Traverse(ctx context.Context, request Request) (*Result, error)
 			RequireAssertionProof: request.RequireAssertionProof,
 			Limit:                 limit,
 		},
+		RiskModelVersion: modelVersion,
+	}
+	if !pivots.IsZero() {
+		result.Filters.Pivots = &pivots
 	}
 	typed, err := e.store.ListCloudAttackPaths(ctx, ports.CloudAttackPathRequest{
 		TenantID:              tenantID,
@@ -132,17 +153,38 @@ func (e *Engine) Traverse(ctx context.Context, request Request) (*Result, error)
 		RequireAssertionProof: request.RequireAssertionProof,
 		Limit:                 limit,
 		Depth:                 NormalizeDepth(e.depth),
+		Pivots:                pivots.typed(),
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := applyTypedResult(result, typed, limit); err != nil {
+	if err := applyTypedResult(result, typed, limit, model); err != nil {
 		return nil, err
+	}
+	result.Truncated = typed.Truncated || result.Counts.Paths > len(result.Paths)
+	sortPathsByRisk(result.Paths)
+	if len(result.Paths) > 0 {
+		result.NeighborhoodURN = result.Paths[0].ExposedResource.URN
 	}
 	return result, nil
 }
 
-func applyTypedResult(result *Result, typed *ports.CloudAttackPathResult, limit int) error {
+func riskModel(tenantID string, request Request) (ports.AssetRiskModel, string) {
+	if request.RiskModel != nil {
+		return *request.RiskModel, firstNonEmpty(request.RiskModelVersion, assetrisk.ModelVersion)
+	}
+	return assetrisk.DefaultModel(tenantID), assetrisk.ModelVersion
+}
+
+// sortPathsByRisk orders paths by descending score and keeps the graph
+// store's deterministic order for ties.
+func sortPathsByRisk(paths []Path) {
+	sort.SliceStable(paths, func(i, j int) bool {
+		return paths[i].Risk.Score > paths[j].Risk.Score
+	})
+}
+
+func applyTypedResult(result *Result, typed *ports.CloudAttackPathResult, limit int, model ports.AssetRiskModel) error {
 	if result == nil || typed == nil || typed.TenantID != result.TenantID {
 		return fmt.Errorf("%w: typed attack path returned an invalid tenant", ErrRuntimeUnavailable)
 	}
@@ -160,10 +202,9 @@ func applyTypedResult(result *Result, typed *ports.CloudAttackPathResult, limit 
 		if converted.PublicPrincipal.URN == "" || converted.ExposedResource.URN == "" || converted.CloudAccount.URN == "" || converted.Principal.URN == "" || converted.Permission.URN == "" || !BoundaryProofMatches(converted) || !AccountProofMatches(converted) || !TraversalProofMatches(converted.RelationChain, converted.TraversalEdges) {
 			continue
 		}
+		converted.Vulnerabilities = vulnerabilitiesFromTyped(model, path.Vulnerabilities)
+		converted.Risk = ScorePath(model, result.RiskModelVersion, converted)
 		result.Paths = append(result.Paths, converted)
-	}
-	if len(result.Paths) > 0 {
-		result.NeighborhoodURN = result.Paths[0].ExposedResource.URN
 	}
 	return nil
 }
