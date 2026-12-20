@@ -1748,6 +1748,92 @@ export type GRCInventoryAsset = {
   review_disposition?: GRCInventoryReviewDisposition;
   accountability?: GRCInventoryAccountability;
   attributes?: Record<string, string>;
+  provider?: string;
+  account?: string;
+  region?: string;
+  service?: string;
+  resource_type?: string;
+  native_id?: string;
+  name?: string;
+  environment?: string;
+  owner?: string;
+  tags?: Record<string, string>;
+  provenance?: GRCInventoryProvenance;
+  vulnerabilities?: GRCInventoryVulnerabilitySummary;
+};
+
+export type GRCInventoryProvenanceClass = "gitops" | "iac_unattributed" | "manual" | "unknown";
+
+export type GRCInventoryProvenance = {
+  class: GRCInventoryProvenanceClass | string;
+  tool?: string;
+  stack?: string;
+  repository?: string;
+  actor?: string;
+  evidence?: string[];
+};
+
+export type GRCInventorySeverity = "critical" | "high" | "medium" | "low" | "unknown";
+
+export type GRCInventoryVulnerabilitySummary = {
+  count: number;
+  critical?: number;
+  high?: number;
+  medium?: number;
+  low?: number;
+  unknown?: number;
+  max_severity?: GRCInventorySeverity | string;
+  known_exploited?: number;
+  top_cves?: string[];
+  packages?: string[];
+  package_count?: number;
+  partial?: boolean;
+};
+
+export type GRCInventoryPageInfo = {
+  mode: "catalog" | "scan" | "anchor" | string;
+  next_cursor?: string;
+  scanned: number;
+  scan_truncated?: boolean;
+  partial?: boolean;
+};
+
+export type GRCInventoryFacetValue = {
+  value: string;
+  count: number;
+};
+
+export type GRCInventoryFacetName = "provider" | "account" | "region" | "service" | "resource_type" | "environment" | "provenance" | "vulnerable" | "severity";
+
+export type GRCInventoryFacetsResponse = {
+  total: number;
+  scanned: number;
+  truncated: boolean;
+  facets: Partial<Record<GRCInventoryFacetName, GRCInventoryFacetValue[]>>;
+  partial_facets?: string[];
+  generated_at: string;
+};
+
+export type GRCInventoryPackage = {
+  urn: string;
+  name: string;
+  ecosystem?: string;
+  purl?: string;
+  version?: string;
+  canonical?: boolean;
+};
+
+export type GRCInventoryPackageResource = {
+  asset: GRCInventoryAsset;
+  package_urn: string;
+  version?: string;
+};
+
+export type GRCInventoryPackagesResponse = {
+  packages: GRCInventoryPackage[];
+  resources: GRCInventoryPackageResource[];
+  truncated: boolean;
+  generated_at: string;
 };
 
 export type GRCInventoryAssetReport = {
@@ -1809,6 +1895,7 @@ export type GRCInventoryCategoriesResponse = {
 export type GRCInventoryAssetsResponse = {
   assets: GRCInventoryAsset[];
   summary?: GRCInventorySummary;
+  page?: GRCInventoryPageInfo;
   generated_at: string;
 };
 

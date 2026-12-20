@@ -47,9 +47,10 @@ type grcInventoryCategoriesResponse struct {
 }
 
 type grcInventoryAssetsResponse struct {
-	Assets      []graphquery.InventoryAsset `json:"assets"`
-	Summary     grcinventory.Summary        `json:"summary"`
-	GeneratedAt time.Time                   `json:"generated_at"`
+	Assets      []graphquery.InventoryAsset   `json:"assets"`
+	Summary     grcinventory.Summary          `json:"summary"`
+	Page        *graphquery.InventoryPageInfo `json:"page,omitempty"`
+	GeneratedAt time.Time                     `json:"generated_at"`
 }
 
 type grcInventoryAssetDetailResponse struct {
@@ -177,19 +178,17 @@ func (a *App) handleGRCInventoryAssets(w http.ResponseWriter, r *http.Request) {
 		writeGRCError(w, err)
 		return
 	}
-	assets, err := a.graphQueryService().ListInventoryAssets(r.Context(), graphquery.InventoryAssetRequest{
-		TenantID: scope.TenantID, ApplicationWorkspaceID: scope.ApplicationWorkspaceID, SourceID: scope.SourceID,
-		Surface:    strings.TrimSpace(r.URL.Query().Get("surface")),
-		CategoryID: strings.TrimSpace(r.URL.Query().Get("category_id")),
-		EntityType: strings.TrimSpace(r.URL.Query().Get("entity_type")),
-		Query:      strings.TrimSpace(r.URL.Query().Get("q")),
-		Limit:      scope.Limit,
-	})
+	request, err := grcInventoryAssetRequest(r, scope)
 	if err != nil {
 		writeGRCError(w, err)
 		return
 	}
-	assets, err = a.enrichGRCInventoryAssets(r, scope, assets)
+	page, err := a.graphQueryService().QueryInventoryAssets(r.Context(), request)
+	if err != nil {
+		writeGRCError(w, err)
+		return
+	}
+	assets, err := a.enrichGRCInventoryAssets(r, scope, page.Assets)
 	if err != nil {
 		writeGRCError(w, err)
 		return
@@ -198,7 +197,121 @@ func (a *App) handleGRCInventoryAssets(w http.ResponseWriter, r *http.Request) {
 	assets = grcinventory.FilterByReviewDisposition(assets, strings.TrimSpace(r.URL.Query().Get("review_state")))
 	assets = grcinventory.FilterByAccountability(assets, strings.TrimSpace(r.URL.Query().Get("accountability_state")))
 	summary := grcinventory.Summarize(assets)
-	writeJSON(w, http.StatusOK, grcInventoryAssetsResponse{Assets: assets, Summary: summary, GeneratedAt: time.Now().UTC()})
+	writeJSON(w, http.StatusOK, grcInventoryAssetsResponse{Assets: assets, Summary: summary, Page: page.Page, GeneratedAt: time.Now().UTC()})
+}
+
+type grcInventoryFacetsResponse struct {
+	graphquery.InventoryFacets
+	GeneratedAt time.Time `json:"generated_at"`
+}
+
+type grcInventoryPackagesResponse struct {
+	graphquery.InventoryPackageLookup
+	GeneratedAt time.Time `json:"generated_at"`
+}
+
+// grcInventoryAssetRequest reads the inventory list filters. Parameters that
+// are absent leave the corresponding request fields empty, which keeps the
+// original single catalog read.
+func grcInventoryAssetRequest(r *http.Request, scope grcScope) (graphquery.InventoryAssetRequest, error) {
+	query := r.URL.Query()
+	request := graphquery.InventoryAssetRequest{
+		TenantID: scope.TenantID, ApplicationWorkspaceID: scope.ApplicationWorkspaceID, SourceID: scope.SourceID,
+		Surface:      strings.TrimSpace(query.Get("surface")),
+		CategoryID:   strings.TrimSpace(query.Get("category_id")),
+		EntityType:   strings.TrimSpace(query.Get("entity_type")),
+		Query:        strings.TrimSpace(query.Get("q")),
+		Limit:        scope.Limit,
+		Cursor:       strings.TrimSpace(query.Get("cursor")),
+		Provider:     strings.TrimSpace(query.Get("provider")),
+		Account:      strings.TrimSpace(query.Get("account")),
+		Region:       strings.TrimSpace(query.Get("region")),
+		Service:      strings.TrimSpace(query.Get("service")),
+		ResourceType: strings.TrimSpace(query.Get("resource_type")),
+		Environment:  strings.TrimSpace(query.Get("environment")),
+		Provenance:   strings.TrimSpace(query.Get("provenance")),
+		MinSeverity:  strings.TrimSpace(query.Get("min_severity")),
+		CVE:          strings.TrimSpace(query.Get("cve")),
+		Package:      strings.TrimSpace(query.Get("package")),
+		PURL:         strings.TrimSpace(query.Get("purl")),
+	}
+	var err error
+	if request.Vulnerable, err = optionalGRCBoolQuery(r, "vulnerable"); err != nil {
+		return request, err
+	}
+	if request.HasPackage, err = optionalGRCBoolQuery(r, "has_package"); err != nil {
+		return request, err
+	}
+	request.IncludeVulnerabilities = grcInventoryIncludes(r, "vulnerabilities")
+	return request, nil
+}
+
+func optionalGRCBoolQuery(r *http.Request, name string) (*bool, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return nil, nil
+	}
+	switch strings.ToLower(raw) {
+	case "true", "1", "yes":
+		value := true
+		return &value, nil
+	case "false", "0", "no":
+		value := false
+		return &value, nil
+	default:
+		return nil, fmt.Errorf("%w: %s must be true or false", errInvalidHTTPRequest, name)
+	}
+}
+
+func grcInventoryIncludes(r *http.Request, value string) bool {
+	for _, include := range csvQueryValues(r.URL.Query().Get("include")) {
+		if strings.EqualFold(include, value) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) handleGRCInventoryFacets(w http.ResponseWriter, r *http.Request) {
+	scope, err := grcScopeFromRequest(r)
+	if err != nil {
+		writeGRCError(w, err)
+		return
+	}
+	request, err := grcInventoryAssetRequest(r, scope)
+	if err != nil {
+		writeGRCError(w, err)
+		return
+	}
+	facets, err := a.graphQueryService().ListInventoryFacets(r.Context(), request)
+	if err != nil {
+		writeGRCError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, grcInventoryFacetsResponse{InventoryFacets: *facets, GeneratedAt: time.Now().UTC()})
+}
+
+func (a *App) handleGRCInventoryPackages(w http.ResponseWriter, r *http.Request) {
+	scope, err := grcScopeFromRequest(r)
+	if err != nil {
+		writeGRCError(w, err)
+		return
+	}
+	query := r.URL.Query()
+	lookup, err := a.graphQueryService().LookupInventoryPackages(r.Context(), graphquery.InventoryPackageLookupRequest{
+		TenantID:               scope.TenantID,
+		ApplicationWorkspaceID: scope.ApplicationWorkspaceID,
+		PURL:                   strings.TrimSpace(query.Get("purl")),
+		Name:                   strings.TrimSpace(query.Get("name")),
+		Ecosystem:              strings.TrimSpace(query.Get("ecosystem")),
+		Version:                strings.TrimSpace(query.Get("version")),
+		Limit:                  scope.Limit,
+	})
+	if err != nil {
+		writeGRCError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, grcInventoryPackagesResponse{InventoryPackageLookup: *lookup, GeneratedAt: time.Now().UTC()})
 }
 
 func (a *App) handleGRCInventoryAssetDetail(w http.ResponseWriter, r *http.Request) {
@@ -216,6 +329,7 @@ func (a *App) handleGRCInventoryAssetDetail(w http.ResponseWriter, r *http.Reque
 		URN:                    urn,
 		ApplicationWorkspaceID: scope.ApplicationWorkspaceID,
 		Limit:                  scope.Limit,
+		IncludeVulnerabilities: grcInventoryIncludes(r, "vulnerabilities"),
 	})
 	if err != nil {
 		writeGRCError(w, err)
@@ -861,6 +975,9 @@ func (a *App) enrichGRCInventoryAssets(r *http.Request, scope grcScope, assets [
 	}
 	for index := range assets {
 		grcinventory.ApplyReviewPosture(&assets[index])
+		if principal := strings.TrimSpace(assets[index].Attributes[grcinventory.AttributeAccountabilityPrincipal]); principal != "" {
+			assets[index].Owner = principal
+		}
 	}
 	return assets, nil
 }

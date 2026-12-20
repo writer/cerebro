@@ -202,8 +202,13 @@ import (
 // health views; lifecycle validation and storage stay in internal/sourceruntime
 // and the SourceRuntimeLifecycleStore port, the retire workflow lives in
 // internal/sourceretire, and catalog status rules live in
-// internal/sourcecertification.
-const bootstrapProductionGoLineBudget = 30136
+// internal/sourcecertification. Normalized inventory filters add HTTP query
+// parsing for the inventory list, facet, and package routes plus MCP inventory
+// tool dispatch with tenant checks and attribute redaction; source
+// normalization, the vulnerability and package graph joins, facet counting, and
+// cursor scans stay in internal/graphquery, and tool schemas stay in
+// internal/mcpoperations.
+const bootstrapProductionGoLineBudget = 30461
 
 type bootstrapFileLineCount struct {
 	path  string

@@ -32,12 +32,31 @@ type InventoryAssetRequest struct {
 	EntityType             string
 	Query                  string
 	Limit                  uint32
+
+	// Optional filters added after the original contract. Leaving all of
+	// them empty keeps the original single catalog read.
+	Cursor                 string
+	Provider               string
+	Account                string
+	Region                 string
+	Service                string
+	ResourceType           string
+	Environment            string
+	Provenance             string
+	Vulnerable             *bool
+	HasPackage             *bool
+	MinSeverity            string
+	CVE                    string
+	Package                string
+	PURL                   string
+	IncludeVulnerabilities bool
 }
 
 type InventoryAssetDetailRequest struct {
 	URN                    string
 	ApplicationWorkspaceID string
 	Limit                  uint32
+	IncludeVulnerabilities bool
 }
 
 type InventoryCategory struct {
@@ -70,6 +89,25 @@ type InventoryAsset struct {
 	ReviewDisposition          *InventoryReviewDisposition `json:"review_disposition,omitempty"`
 	Accountability             *InventoryAccountability    `json:"accountability,omitempty"`
 	Attributes                 map[string]string           `json:"attributes,omitempty"`
+
+	InventoryCanonicalFields
+	Provenance      *InventoryProvenance           `json:"provenance,omitempty"`
+	Vulnerabilities *InventoryVulnerabilitySummary `json:"vulnerabilities,omitempty"`
+}
+
+// InventoryCanonicalFields are the source-independent fields every normalizer
+// fills. They are embedded so they serialize at the top level of an asset.
+type InventoryCanonicalFields struct {
+	Provider     string            `json:"provider,omitempty"`
+	Account      string            `json:"account,omitempty"`
+	Region       string            `json:"region,omitempty"`
+	Service      string            `json:"service,omitempty"`
+	ResourceType string            `json:"resource_type,omitempty"`
+	NativeID     string            `json:"native_id,omitempty"`
+	Name         string            `json:"name,omitempty"`
+	Environment  string            `json:"environment,omitempty"`
+	Owner        string            `json:"owner,omitempty"`
+	Tags         map[string]string `json:"tags,omitempty"`
 }
 
 type InventoryReviewDisposition struct {
@@ -167,43 +205,11 @@ func (s *Service) ListInventoryCategories(ctx context.Context, request Inventory
 }
 
 func (s *Service) ListInventoryAssets(ctx context.Context, request InventoryAssetRequest) ([]InventoryAsset, error) {
-	if s == nil || s.catalog == nil {
-		return nil, ErrRuntimeUnavailable
-	}
-	tenantID := strings.TrimSpace(request.TenantID)
-	if tenantID == "" {
-		return nil, fmt.Errorf("%w: tenant_id is required", ErrInvalidRequest)
-	}
-	filter := inventoryCatalogFilter(tenantID, request.ApplicationWorkspaceID, request.SourceID, request.Surface)
-	filter.Query = strings.TrimSpace(request.Query)
-	entityTypes, grouped, err := s.inventoryFilterKinds(ctx, request, filter)
+	page, err := s.QueryInventoryAssets(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	// A group that matches no live kind must return nothing rather than fall
-	// through to an unfiltered listing.
-	if grouped && len(entityTypes) == 0 {
-		return []InventoryAsset{}, nil
-	}
-	if len(entityTypes) > 0 {
-		filter.IncludeKinds = entityTypes
-		filter.IncludeKindPrefixes = nil
-	}
-	page, err := s.catalog.ListEntities(ctx, ports.EntityCatalogPageRequest{Filter: filter, Limit: normalizeInventoryLimit(request.Limit)})
-	if err != nil {
-		return nil, err
-	}
-	if page == nil || page.TenantID != tenantID {
-		return nil, ErrRuntimeUnavailable
-	}
-	assets := make([]InventoryAsset, 0, len(page.Entities))
-	for _, entity := range page.Entities {
-		asset := inventoryAssetFromCatalog(entity)
-		if strings.TrimSpace(asset.URN) != "" {
-			assets = append(assets, asset)
-		}
-	}
-	return assets, nil
+	return page.Assets, nil
 }
 
 func (s *Service) GetInventoryAsset(ctx context.Context, request InventoryAssetDetailRequest) (*InventoryAssetDetail, error) {
@@ -228,10 +234,22 @@ func (s *Service) GetInventoryAsset(ctx context.Context, request InventoryAssetD
 	if len(page.Entities) == 0 {
 		return nil, ports.ErrGraphEntityNotFound
 	}
+	asset := inventoryAssetFromCatalog(page.Entities[0])
+	if request.IncludeVulnerabilities {
+		packageCount, err := s.inventoryPackageCount(ctx, tenantID, asset.URN)
+		if err != nil {
+			return nil, err
+		}
+		summary, err := s.summarizeInventoryVulnerabilities(ctx, tenantID, asset.URN, packageCount)
+		if err != nil {
+			return nil, err
+		}
+		asset.Vulnerabilities = summary
+	}
 	if strings.TrimSpace(request.ApplicationWorkspaceID) != "" {
 		entity := page.Entities[0]
 		return &InventoryAssetDetail{
-			Asset: inventoryAssetFromCatalog(entity),
+			Asset: asset,
 			Graph: &ports.EntityNeighborhood{
 				Root:      &ports.NeighborhoodNode{URN: entity.URN, EntityType: entity.EntityType, Label: entity.Label},
 				Neighbors: []*ports.NeighborhoodNode{},
@@ -251,7 +269,7 @@ func (s *Service) GetInventoryAsset(ctx context.Context, request InventoryAssetD
 		return nil, err
 	}
 	return &InventoryAssetDetail{
-		Asset: inventoryAssetFromCatalog(page.Entities[0]),
+		Asset: asset,
 		Graph: graph,
 		Generated: map[string]InventorySignal{
 			"neighborhood": {Count: len(graph.Neighbors), State: "available"},
@@ -273,7 +291,9 @@ func normalizeInventoryLimit(limit uint32) int {
 func inventoryAssetFromCatalog(entity ports.CatalogEntity) InventoryAsset {
 	attrs := entity.Attributes
 	score, reasons := inventoryRisk(attrs)
-	return InventoryAsset{URN: entity.URN, EntityType: entity.EntityType, Surface: InventorySurfaceForEntityType(entity.EntityType), Label: firstInventoryString(entity.Label, entity.URN), SourceID: entity.SourceID, RuntimeID: entity.RuntimeID, RiskScore: score, RiskLevel: inventoryRiskLevel(score), RiskReasons: reasons, ScopeState: "in_scope", Attributes: attrs}
+	asset := InventoryAsset{URN: entity.URN, EntityType: entity.EntityType, Surface: InventorySurfaceForEntityType(entity.EntityType), Label: firstInventoryString(entity.Label, entity.URN), SourceID: entity.SourceID, RuntimeID: entity.RuntimeID, RiskScore: score, RiskLevel: inventoryRiskLevel(score), RiskReasons: reasons, ScopeState: "in_scope", Attributes: attrs}
+	normalizeInventoryAsset(entity, &asset)
+	return asset
 }
 
 func inventoryCatalogFilter(tenantID, applicationWorkspaceID, sourceID, surface string) ports.EntityCatalogFilter {
