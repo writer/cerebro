@@ -73,7 +73,7 @@ func ClassifyActor(actor CloudTrailActor) string {
 		}
 		return automationClass(agent)
 	}
-	class := ActorUnknown
+	var class string
 	switch identityType {
 	case "root":
 		class = ActorHumanRoot

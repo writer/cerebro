@@ -203,7 +203,12 @@ import (
 // and the SourceRuntimeLifecycleStore port, the retire workflow lives in
 // internal/sourceretire, and catalog status rules live in
 // internal/sourcecertification.
-const bootstrapProductionGoLineBudget = 30136
+// GitOps provenance adds two thin GRC handlers (scope, URN-tenant checks, and
+// response mapping), two MCP tool definitions with dispatch and argument
+// mapping, and route/cache registration. Signal parsing and classification stay
+// in internal/provenance, projection stays in internal/sourceprojection, and
+// the summary/explain reads stay in internal/graphquery.
+const bootstrapProductionGoLineBudget = 30288
 
 type bootstrapFileLineCount struct {
 	path  string

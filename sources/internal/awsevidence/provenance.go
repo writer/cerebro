@@ -123,7 +123,7 @@ func encodeChangedResources(resources []ChangedResource) string {
 
 // AddRoleTrustOIDCAttributes adds web identity trust facts for federated
 // OIDC principals, including GitHub Actions repository/ref/environment scope.
-func AddRoleTrustOIDCAttributes(attributes map[string]string, principalType string, principal string, condition map[string]any) {
+func AddRoleTrustOIDCAttributes(attributes map[string]string, principalType string, principal string, condition provenance.IAMCondition) {
 	trust, ok := provenance.ParseOIDCTrust(principalType, principal, condition)
 	if !ok {
 		return

@@ -98,9 +98,13 @@ func IsCIOIDCProvider(provider string) bool {
 	}
 }
 
+// IAMCondition is a decoded IAM policy statement Condition block keyed by
+// operator (for example StringEquals or StringLike) and then condition key.
+type IAMCondition map[string]any
+
 // ParseOIDCTrust parses a federated trust principal and its IAM condition
 // block. It returns false for non-OIDC principals such as SAML providers.
-func ParseOIDCTrust(principalType string, principal string, condition map[string]any) (OIDCTrust, bool) {
+func ParseOIDCTrust(principalType string, principal string, condition IAMCondition) (OIDCTrust, bool) {
 	if !strings.EqualFold(strings.TrimSpace(principalType), "federated") {
 		return OIDCTrust{}, false
 	}

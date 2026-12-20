@@ -71,7 +71,7 @@ const githubProvider = "arn:aws:iam::111122223333:oidc-provider/token.actions.gi
 
 func TestParseOIDCTrustExactSubject(t *testing.T) {
 	trust, ok := ParseOIDCTrust("Federated", githubProvider, map[string]any{
-		"StringEquals": map[string]any{
+		"StringEquals": map[string]any{ // #nosec G101 -- synthetic OIDC condition keys, not credentials.
 			"token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
 			"token.actions.githubusercontent.com:sub": "repo:example-org/infra:ref:refs/heads/main",
 		},
@@ -113,7 +113,7 @@ func TestParseOIDCTrustStringLikeWildcardsAndMultipleRepos(t *testing.T) {
 
 func TestParseOIDCTrustMissingSubjectIsWildcard(t *testing.T) {
 	trust, ok := ParseOIDCTrust("Federated", githubProvider, map[string]any{
-		"StringEquals": map[string]any{"token.actions.githubusercontent.com:aud": "sts.amazonaws.com"},
+		"StringEquals": map[string]any{"token.actions.githubusercontent.com:aud": "sts.amazonaws.com"}, // #nosec G101 -- synthetic OIDC condition keys, not credentials.
 	})
 	if !ok || !trust.ConditionMissing || !trust.SubjectWildcard || !trust.RepositoryWildcard {
 		t.Fatalf("missing sub must be wildcard: %#v", trust)

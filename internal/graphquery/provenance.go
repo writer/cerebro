@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/writer/cerebro/internal/fabriccontract"
+	"github.com/writer/cerebro/internal/panicsafe"
 	"github.com/writer/cerebro/internal/ports"
 	"github.com/writer/cerebro/internal/provenance"
 )
@@ -514,7 +515,7 @@ func (r provenanceReader) forEach(ctx context.Context, urns []string, relations 
 	for _, urn := range urns {
 		wg.Add(1)
 		slots <- struct{}{}
-		go func(urn string) {
+		panicsafe.Go(ctx, "graphquery.provenance_relations", func() {
 			defer wg.Done()
 			defer func() { <-slots }()
 			page, err := r.relations(ctx, urn, relations, limit)
@@ -527,7 +528,7 @@ func (r provenanceReader) forEach(ctx context.Context, urns []string, relations 
 				return
 			}
 			pages[urn] = page
-		}(urn)
+		})
 	}
 	wg.Wait()
 	return pages, firstErr
