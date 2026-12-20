@@ -215,6 +215,21 @@ type CloudAttackPath struct {
 	TraversalEdges        []CloudAttackPathEdge
 	PrivilegeEdge         CloudAttackPathEdge
 	PermissionAccountEdge CloudAttackPathEdge
+	Vulnerabilities       []CloudAttackPathVulnerability
+}
+
+// CloudAttackPathVulnerability is one open vulnerability on a workload along a
+// cloud attack path. Carrier is the node holding the affected_by edge: the
+// proof-path step itself or an image the step depends on or runs.
+type CloudAttackPathVulnerability struct {
+	StepURN                     string
+	Carrier                     CloudAttackPathNode
+	CarrierRelation             string
+	Vulnerability               CloudAttackPathNode
+	VulnerabilityAttributesJSON string
+	AffectedAttributesJSON      string
+	SourceID                    string
+	SourceRuntimeID             string
 }
 
 type CloudAttackPathCounts struct {
@@ -232,6 +247,21 @@ type CloudAttackPathRequest struct {
 	Limit                 int
 	Depth                 int
 	ExpectedRevision      uint64
+	Pivots                CloudAttackPathPivots
+}
+
+// CloudAttackPathPivots narrows cloud attack paths. Attribute pivots are
+// lowercase; empty values and false flags leave a pivot unconstrained.
+type CloudAttackPathPivots struct {
+	AssetURN        string
+	PrincipalURN    string
+	VulnerabilityID string
+	PackageName     string
+	Region          string
+	Repository      string
+	EntryEntityType string
+	VulnerableOnly  bool
+	ExploitableOnly bool
 }
 
 type CloudAttackPathResult struct {

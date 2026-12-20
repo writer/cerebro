@@ -453,6 +453,21 @@ message CloudAttackPath {
   repeated CloudAttackPathEdge traversal_edges = 12;
   CloudAttackPathEdge privilege_edge = 13;
   CloudAttackPathEdge permission_account_edge = 14;
+  repeated CloudAttackPathVulnerability vulnerabilities = 15;
+}
+
+// One vulnerability observed on a workload along a cloud attack path. The
+// carrier is the node holding the affected_by edge: the proof-path step itself
+// or a container image the step depends on or runs.
+message CloudAttackPathVulnerability {
+  string step_urn = 1;
+  CloudAttackPathNode carrier = 2;
+  string carrier_relation = 3;
+  CloudAttackPathNode vulnerability = 4;
+  string vulnerability_attributes_json = 5;
+  string affected_attributes_json = 6;
+  string source_id = 7;
+  string source_runtime_id = 8;
 }
 
 message CloudAttackPathCounts {
@@ -470,6 +485,15 @@ message ListCloudAttackPathsRequest {
   uint32 limit = 5;
   uint32 max_depth = 6;
   uint64 expected_graph_revision = 7;
+  string asset_urn = 8;
+  string principal_urn = 9;
+  string vulnerability_id = 10;
+  string package_name = 11;
+  string region = 12;
+  string repository = 13;
+  string entry_entity_type = 14;
+  bool vulnerable_only = 15;
+  bool exploitable_only = 16;
 }
 
 message ListCloudAttackPathsResponse {

@@ -941,6 +941,69 @@ pub struct CloudAttackPath {
     pub privilege_edge: CloudAttackPathEdge,
     /// Permission-to-account proof edge.
     pub permission_account_edge: CloudAttackPathEdge,
+    /// Bounded vulnerability overlay for workloads on the path.
+    pub vulnerabilities: Vec<CloudAttackPathVulnerability>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+/// One open vulnerability observed on a workload along a cloud attack path.
+pub struct CloudAttackPathVulnerability {
+    /// Proof-path node the vulnerable carrier belongs to.
+    pub step_urn: String,
+    /// Node holding the `affected_by` edge (the step or an image it runs).
+    pub carrier: CloudAttackPathNode,
+    /// How the carrier relates to the step: empty, `depends_on`, or `running_task`.
+    pub carrier_relation: String,
+    /// Canonical vulnerability node.
+    pub vulnerability: CloudAttackPathNode,
+    /// Raw vulnerability node attributes.
+    pub vulnerability_attributes_json: String,
+    /// Raw `affected_by` edge attributes.
+    pub affected_attributes_json: String,
+    /// Source identifier of the `affected_by` edge.
+    pub source_id: String,
+    /// Source runtime identifier of the `affected_by` edge.
+    pub source_runtime_id: String,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+/// Filters and pivots for a cloud attack path read. Empty strings and false
+/// flags leave the corresponding pivot unconstrained.
+pub struct CloudAttackPathQuery {
+    /// Cloud account label or URN fragment.
+    pub account_id: String,
+    /// Runtime whose assertions must back every material edge.
+    pub runtime_id: String,
+    /// Read assertion edges instead of logical relations.
+    pub require_assertion_proof: bool,
+    /// Exposed resource or proof-path node URN.
+    pub asset_urn: String,
+    /// Privileged principal URN.
+    pub principal_urn: String,
+    /// Lowercase vulnerability identifier such as a CVE ID.
+    pub vulnerability_id: String,
+    /// Lowercase vulnerable package name.
+    pub package_name: String,
+    /// Lowercase exposed resource region.
+    pub region: String,
+    /// Lowercase container repository name of a vulnerable image.
+    pub repository: String,
+    /// Exposed resource entity type.
+    pub entry_entity_type: String,
+    /// Keep only paths with at least one open vulnerability.
+    pub vulnerable_only: bool,
+    /// Keep only paths with a critical, high, known-exploited, or exploit-available vulnerability.
+    pub exploitable_only: bool,
+}
+
+impl CloudAttackPathQuery {
+    fn vulnerability_filtered(&self) -> bool {
+        self.vulnerable_only
+            || self.exploitable_only
+            || !self.vulnerability_id.is_empty()
+            || !self.package_name.is_empty()
+            || !self.repository.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -1830,34 +1893,29 @@ ORDER BY runtime_id
     pub async fn list_cloud_attack_paths(
         &self,
         tenant_id: &TenantId,
-        account_id: &str,
-        runtime_id: &str,
-        require_assertion_proof: bool,
+        request: &CloudAttackPathQuery,
         limit: usize,
         depth: usize,
         expected_graph_revision: u64,
     ) -> Result<CloudAttackPathPage, StoreError> {
-        validate_cloud_attack_path_request(account_id, runtime_id, limit, depth)?;
+        validate_cloud_attack_path_request(request, limit, depth)?;
         let mut transaction = self.graph.start_txn().await?;
         let revision = catalog_revision(&mut transaction, tenant_id).await?;
         require_catalog_revision(expected_graph_revision, revision)?;
-        let relation_type = if require_assertion_proof {
+        let relation_type = if request.require_assertion_proof {
             "RELATION_ASSERTION"
         } else {
             "RELATION"
         };
-        let traversal_relations = cloud_attack_path_traversal_relations();
-        let access_relations = cloud_attack_path_access_relations();
-        let counts_statement = cloud_attack_path_counts_statement(depth, relation_type);
+        let vulnerability_filtered = request.vulnerability_filtered();
+        let counts_statement =
+            cloud_attack_path_counts_statement(depth, relation_type, vulnerability_filtered);
         let mut count_rows = transaction
-            .execute(
-                query(&counts_statement)
-                    .param("tenant_id", tenant_id.as_str())
-                    .param("account_id", account_id)
-                    .param("runtime_id", runtime_id)
-                    .param("traversal_relations", string_list(&traversal_relations))
-                    .param("access_relations", string_list(&access_relations)),
-            )
+            .execute(cloud_attack_path_query(
+                &counts_statement,
+                tenant_id,
+                request,
+            ))
             .await?;
         let counts = if let Some(row) = count_rows.next(transaction.handle()).await? {
             CloudAttackPathCounts {
@@ -1870,15 +1928,11 @@ ORDER BY runtime_id
             CloudAttackPathCounts::default()
         };
         drop(count_rows);
-        let samples_statement = cloud_attack_path_samples_statement(depth, relation_type);
+        let samples_statement =
+            cloud_attack_path_samples_statement(depth, relation_type, vulnerability_filtered);
         let mut rows = transaction
             .execute(
-                query(&samples_statement)
-                    .param("tenant_id", tenant_id.as_str())
-                    .param("account_id", account_id)
-                    .param("runtime_id", runtime_id)
-                    .param("traversal_relations", string_list(&traversal_relations))
-                    .param("access_relations", string_list(&access_relations))
+                cloud_attack_path_query(&samples_statement, tenant_id, request)
                     .param("row_limit", row_limit(limit)),
             )
             .await?;
@@ -4818,8 +4872,7 @@ fn validate_person_access_request(
 }
 
 fn validate_cloud_attack_path_request(
-    account_id: &str,
-    runtime_id: &str,
+    request: &CloudAttackPathQuery,
     limit: usize,
     depth: usize,
 ) -> Result<(), StoreError> {
@@ -4833,9 +4886,108 @@ fn validate_cloud_attack_path_request(
             "cloud attack path depth must be between 1 and 6".to_owned(),
         ));
     }
-    validate_catalog_text("account_id", account_id, 256, false)?;
-    validate_catalog_text("runtime_id", runtime_id, 256, false)?;
+    validate_catalog_text("account_id", &request.account_id, 256, false)?;
+    validate_catalog_text("runtime_id", &request.runtime_id, 256, false)?;
+    validate_catalog_text("asset_urn", &request.asset_urn, 1024, false)?;
+    validate_catalog_text("principal_urn", &request.principal_urn, 1024, false)?;
+    for (name, value, limit) in [
+        ("vulnerability_id", request.vulnerability_id.as_str(), 64),
+        ("package_name", request.package_name.as_str(), 256),
+        ("region", request.region.as_str(), 64),
+        ("repository", request.repository.as_str(), 256),
+        ("entry_entity_type", request.entry_entity_type.as_str(), 128),
+    ] {
+        validate_cloud_attack_path_pivot(name, value, limit)?;
+    }
     Ok(())
+}
+
+/// Attribute pivots are matched against serialized attribute JSON, so they must
+/// already be lowercase and free of characters that JSON would escape.
+fn validate_cloud_attack_path_pivot(
+    name: &str,
+    value: &str,
+    limit: usize,
+) -> Result<(), StoreError> {
+    validate_catalog_text(name, value, limit, false)?;
+    if value.chars().any(|character| {
+        character.is_uppercase()
+            || character.is_whitespace()
+            || matches!(character, '"' | '\\' | '\'')
+    }) {
+        return Err(StoreError::Conflict(format!(
+            "invalid cloud attack path {name}"
+        )));
+    }
+    Ok(())
+}
+
+fn cloud_attack_path_query(
+    statement: &str,
+    tenant_id: &TenantId,
+    request: &CloudAttackPathQuery,
+) -> Query {
+    query(statement)
+        .param("tenant_id", tenant_id.as_str())
+        .param("account_id", request.account_id.as_str())
+        .param("runtime_id", request.runtime_id.as_str())
+        .param(
+            "traversal_relations",
+            string_list(&cloud_attack_path_traversal_relations()),
+        )
+        .param(
+            "access_relations",
+            string_list(&cloud_attack_path_access_relations()),
+        )
+        .param("asset_urn", request.asset_urn.as_str())
+        .param("principal_urn", request.principal_urn.as_str())
+        .param("vulnerability_id", request.vulnerability_id.as_str())
+        .param("package_name", request.package_name.as_str())
+        .param("region", request.region.as_str())
+        .param("repository", request.repository.as_str())
+        .param("entry_entity_type", request.entry_entity_type.as_str())
+        .param("exploitable_only", request.exploitable_only)
+        .param(
+            "vulnerability_image_types",
+            string_list(&cloud_attack_path_vulnerability_image_types()),
+        )
+        .param(
+            "resolved_vulnerability_statuses",
+            string_list(&cloud_attack_path_resolved_vulnerability_statuses()),
+        )
+        .param(
+            "vulnerability_limit",
+            row_limit(CLOUD_ATTACK_PATH_VULNERABILITY_LIMIT),
+        )
+}
+
+/// Upper bound on vulnerabilities returned per attack path.
+const CLOUD_ATTACK_PATH_VULNERABILITY_LIMIT: usize = 20;
+
+fn cloud_attack_path_vulnerability_image_types() -> Vec<String> {
+    [
+        "aws.ecr.container.image",
+        "container.image_digest",
+        "gcp.artifact_registry_image",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
+}
+
+fn cloud_attack_path_resolved_vulnerability_statuses() -> Vec<String> {
+    [
+        "closed",
+        "fixed",
+        "not_affected",
+        "patched",
+        "remediated",
+        "resolved",
+        "suppressed",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
 }
 
 fn validate_crown_jewel_path_request(
@@ -4969,16 +5121,126 @@ fn cloud_attack_path_access_relations() -> Vec<String> {
     ]
 }
 
-fn cloud_attack_path_counts_statement(depth: usize, relation_type: &str) -> String {
+fn cloud_attack_path_counts_statement(
+    depth: usize,
+    relation_type: &str,
+    vulnerability_filtered: bool,
+) -> String {
     format!(
-        "{}\nRETURN count(*) AS path_count, count(DISTINCT exposed) AS exposed_resource_count, count(DISTINCT principal) AS privileged_principal_count, count(DISTINCT account) AS cloud_account_count",
-        cloud_attack_path_pattern(depth, relation_type)
+        "{}\n{}\nRETURN count(*) AS path_count, count(DISTINCT exposed) AS exposed_resource_count, count(DISTINCT principal) AS privileged_principal_count, count(DISTINCT account) AS cloud_account_count",
+        cloud_attack_path_pattern(depth, relation_type),
+        cloud_attack_path_pivot_clause(vulnerability_filtered),
     )
+    .replace("__RELATION_TYPE__", relation_type)
 }
 
-fn cloud_attack_path_samples_statement(depth: usize, relation_type: &str) -> String {
+/// Applies the cheap node pivots, then, when a vulnerability pivot is active,
+/// computes the overlay before any LIMIT so counts and samples agree.
+fn cloud_attack_path_pivot_clause(vulnerability_filtered: bool) -> String {
+    let mut clause = String::from(
+        r#"WITH * WHERE ($asset_urn = '' OR exposed.urn = $asset_urn OR any(node IN nodes(proof_path) WHERE node.urn = $asset_urn))
+  AND ($principal_urn = '' OR principal.urn = $principal_urn)
+  AND ($entry_entity_type = '' OR exposed.entity_type = $entry_entity_type)
+  AND ($region = '' OR toLower(coalesce(exposed.attributes_json, '')) CONTAINS ('"region":"' + $region + '"'))"#,
+    );
+    if vulnerability_filtered {
+        clause.push('\n');
+        clause.push_str(&cloud_attack_path_vulnerability_overlay());
+        clause.push_str("\nWITH * WHERE size(vulnerability_urns) > 0");
+    }
+    clause
+}
+
+/// Collects open vulnerabilities on every proof-path node before the principal,
+/// on images those nodes depend on, and on images run by ECS tasks of an ECS
+/// service step. Bounded per path by `$vulnerability_limit`.
+fn cloud_attack_path_vulnerability_overlay() -> String {
+    r#"CALL {
+  WITH proof_path
+  UNWIND [idx IN range(0, size(nodes(proof_path)) - 2) | nodes(proof_path)[idx]] AS vulnerability_step
+  CALL {
+    WITH vulnerability_step
+    RETURN vulnerability_step AS vulnerability_carrier, '' AS vulnerability_carrier_relation
+    UNION
+    WITH vulnerability_step
+    MATCH (vulnerability_step)-[:__RELATION_TYPE__ {tenant_id: $tenant_id, relation: 'depends_on'}]->(vulnerability_carrier:Entity {tenant_id: $tenant_id})
+    WHERE vulnerability_carrier.entity_type IN $vulnerability_image_types
+    RETURN vulnerability_carrier, 'depends_on' AS vulnerability_carrier_relation
+    UNION
+    WITH vulnerability_step
+    MATCH (vulnerability_step)<-[:__RELATION_TYPE__ {tenant_id: $tenant_id, relation: 'belongs_to'}]-(:Entity {tenant_id: $tenant_id, entity_type: 'aws.ecs.task'})-[:__RELATION_TYPE__ {tenant_id: $tenant_id, relation: 'depends_on'}]->(vulnerability_carrier:Entity {tenant_id: $tenant_id})
+    WHERE vulnerability_step.entity_type = 'aws.ecs.service'
+      AND vulnerability_carrier.entity_type IN $vulnerability_image_types
+    RETURN vulnerability_carrier, 'running_task' AS vulnerability_carrier_relation
+  }
+  MATCH (vulnerability_carrier)-[affected:__RELATION_TYPE__ {tenant_id: $tenant_id, relation: 'affected_by'}]->(vulnerability:Entity {tenant_id: $tenant_id, entity_type: 'vulnerability'})
+  WITH vulnerability_step, vulnerability_carrier, vulnerability_carrier_relation, affected, vulnerability,
+       toLower(coalesce(affected.attributes_json, '')) AS affected_attributes,
+       toLower(coalesce(vulnerability.attributes_json, '')) AS vulnerability_attributes
+  WHERE NOT any(status IN $resolved_vulnerability_statuses WHERE affected_attributes CONTAINS ('"status":"' + status + '"'))
+    AND ($vulnerability_id = '' OR toLower(coalesce(vulnerability.label, '')) = $vulnerability_id OR vulnerability.urn ENDS WITH (':' + $vulnerability_id))
+    AND ($package_name = '' OR affected_attributes CONTAINS ('"package":"' + $package_name + '"'))
+    AND ($repository = '' OR toLower(coalesce(vulnerability_carrier.attributes_json, '')) CONTAINS ('"repository":"' + $repository + '"'))
+  WITH vulnerability_step, vulnerability_carrier, vulnerability_carrier_relation, affected, vulnerability,
+       CASE
+         WHEN vulnerability_attributes CONTAINS '"known_exploited":"true"' OR affected_attributes CONTAINS '"known_exploited":"true"' THEN 0
+         WHEN affected_attributes CONTAINS '"exploit_available":"true"' THEN 1
+         WHEN vulnerability_attributes CONTAINS '"severity":"critical"' OR affected_attributes CONTAINS '"severity":"critical"' THEN 2
+         WHEN vulnerability_attributes CONTAINS '"severity":"high"' OR affected_attributes CONTAINS '"severity":"high"' THEN 3
+         ELSE 4
+       END AS vulnerability_rank
+  WHERE NOT $exploitable_only OR vulnerability_rank < 4
+  WITH DISTINCT vulnerability_step, vulnerability_carrier, vulnerability_carrier_relation, affected, vulnerability, vulnerability_rank
+  ORDER BY vulnerability_rank, vulnerability.urn, vulnerability_carrier.urn, vulnerability_step.urn
+  LIMIT $vulnerability_limit
+  WITH collect({
+    step_urn: vulnerability_step.urn,
+    carrier_urn: vulnerability_carrier.urn,
+    carrier_entity_type: coalesce(vulnerability_carrier.entity_type, 'unknown'),
+    carrier_label: coalesce(vulnerability_carrier.label, vulnerability_carrier.urn),
+    carrier_relation: vulnerability_carrier_relation,
+    vulnerability_urn: vulnerability.urn,
+    vulnerability_entity_type: coalesce(vulnerability.entity_type, 'unknown'),
+    vulnerability_label: coalesce(vulnerability.label, vulnerability.urn),
+    vulnerability_attributes_json: coalesce(vulnerability.attributes_json, '{}'),
+    affected_attributes_json: coalesce(affected.attributes_json, '{}'),
+    source_id: coalesce(affected.source_id, ''),
+    source_runtime_id: coalesce(affected.runtime_id, '')
+  }) AS vulnerability_items
+  RETURN [item IN vulnerability_items | item.step_urn] AS vulnerability_step_urns,
+         [item IN vulnerability_items | item.carrier_urn] AS vulnerability_carrier_urns,
+         [item IN vulnerability_items | item.carrier_entity_type] AS vulnerability_carrier_entity_types,
+         [item IN vulnerability_items | item.carrier_label] AS vulnerability_carrier_labels,
+         [item IN vulnerability_items | item.carrier_relation] AS vulnerability_carrier_relations,
+         [item IN vulnerability_items | item.vulnerability_urn] AS vulnerability_urns,
+         [item IN vulnerability_items | item.vulnerability_entity_type] AS vulnerability_entity_types,
+         [item IN vulnerability_items | item.vulnerability_label] AS vulnerability_labels,
+         [item IN vulnerability_items | item.vulnerability_attributes_json] AS vulnerability_attributes_jsons,
+         [item IN vulnerability_items | item.affected_attributes_json] AS vulnerability_affected_attributes_jsons,
+         [item IN vulnerability_items | item.source_id] AS vulnerability_source_ids,
+         [item IN vulnerability_items | item.source_runtime_id] AS vulnerability_source_runtime_ids
+}"#
+    .to_owned()
+}
+
+fn cloud_attack_path_samples_statement(
+    depth: usize,
+    relation_type: &str,
+    vulnerability_filtered: bool,
+) -> String {
+    // Without a vulnerability pivot the overlay only decorates rows, so it runs
+    // after the row limit; with a pivot it already ran inside the pivot clause.
+    let late_overlay = if vulnerability_filtered {
+        String::new()
+    } else {
+        cloud_attack_path_vulnerability_overlay()
+    };
     format!(
         r#"{}
+{}
+WITH * ORDER BY account.label, exposed.label, principal.label, permission.label
+LIMIT $row_limit
+{}
 CALL {{
   WITH exposed
   OPTIONAL MATCH (exposed)-[ownership:__RELATION_TYPE__ {{tenant_id: $tenant_id, relation: 'owned_by'}}]->(candidate_owner:Entity {{tenant_id: $tenant_id}})
@@ -5101,10 +5363,16 @@ RETURN public.urn AS public_urn,
        coalesce(permission_account.source_id, '') AS permission_account_source_id,
        coalesce(permission_account.runtime_id, '') AS permission_account_source_runtime_id,
        [id IN permission_account_assertion_runtime_ids WHERE id IS NOT NULL | id] AS permission_account_assertion_runtime_ids,
-       coalesce(permission_account.attributes_json, '{{}}') AS permission_account_attributes_json
+       coalesce(permission_account.attributes_json, '{{}}') AS permission_account_attributes_json,
+       vulnerability_step_urns, vulnerability_carrier_urns, vulnerability_carrier_entity_types,
+       vulnerability_carrier_labels, vulnerability_carrier_relations, vulnerability_urns,
+       vulnerability_entity_types, vulnerability_labels, vulnerability_attributes_jsons,
+       vulnerability_affected_attributes_jsons, vulnerability_source_ids, vulnerability_source_runtime_ids
 ORDER BY account.label, exposed.label, principal.label, permission.label
 LIMIT $row_limit"#,
-        cloud_attack_path_pattern(depth, relation_type)
+        cloud_attack_path_pattern(depth, relation_type),
+        cloud_attack_path_pivot_clause(vulnerability_filtered),
+        late_overlay,
     )
     .replace("__RELATION_TYPE__", relation_type)
 }
@@ -5612,7 +5880,71 @@ fn cloud_attack_path_from_row(row: &Row) -> Result<CloudAttackPath, StoreError> 
         traversal_edges: cloud_attack_path_traversal_edges(row)?,
         privilege_edge: cloud_attack_path_edge(row, "privilege")?,
         permission_account_edge: cloud_attack_path_edge(row, "permission_account")?,
+        vulnerabilities: cloud_attack_path_vulnerabilities(row)?,
     })
+}
+
+fn cloud_attack_path_vulnerabilities(
+    row: &Row,
+) -> Result<Vec<CloudAttackPathVulnerability>, StoreError> {
+    let step_urns = catalog_row_string_list(row, "vulnerability_step_urns")?;
+    let carrier_urns = catalog_row_string_list(row, "vulnerability_carrier_urns")?;
+    let carrier_entity_types = catalog_row_string_list(row, "vulnerability_carrier_entity_types")?;
+    let carrier_labels = catalog_row_string_list(row, "vulnerability_carrier_labels")?;
+    let carrier_relations = catalog_row_string_list(row, "vulnerability_carrier_relations")?;
+    let urns = catalog_row_string_list(row, "vulnerability_urns")?;
+    let entity_types = catalog_row_string_list(row, "vulnerability_entity_types")?;
+    let labels = catalog_row_string_list(row, "vulnerability_labels")?;
+    let attributes = catalog_row_string_list(row, "vulnerability_attributes_jsons")?;
+    let affected_attributes =
+        catalog_row_string_list(row, "vulnerability_affected_attributes_jsons")?;
+    let source_ids = catalog_row_string_list(row, "vulnerability_source_ids")?;
+    let source_runtime_ids = catalog_row_string_list(row, "vulnerability_source_runtime_ids")?;
+    if !same_len(&[
+        step_urns.len(),
+        carrier_urns.len(),
+        carrier_entity_types.len(),
+        carrier_labels.len(),
+        carrier_relations.len(),
+        urns.len(),
+        entity_types.len(),
+        labels.len(),
+        attributes.len(),
+        affected_attributes.len(),
+        source_ids.len(),
+        source_runtime_ids.len(),
+    ]) {
+        return Err(StoreError::Conflict(
+            "cloud attack path vulnerability fields are misaligned".to_owned(),
+        ));
+    }
+    if urns.len() > CLOUD_ATTACK_PATH_VULNERABILITY_LIMIT {
+        return Err(StoreError::Conflict(
+            "cloud attack path vulnerability overlay exceeded its bound".to_owned(),
+        ));
+    }
+    let mut vulnerabilities = Vec::with_capacity(urns.len());
+    for index in 0..urns.len() {
+        vulnerabilities.push(CloudAttackPathVulnerability {
+            step_urn: step_urns[index].clone(),
+            carrier: CloudAttackPathNode {
+                urn: carrier_urns[index].clone(),
+                entity_kind: carrier_entity_types[index].clone(),
+                label: carrier_labels[index].clone(),
+            },
+            carrier_relation: carrier_relations[index].clone(),
+            vulnerability: CloudAttackPathNode {
+                urn: urns[index].clone(),
+                entity_kind: entity_types[index].clone(),
+                label: labels[index].clone(),
+            },
+            vulnerability_attributes_json: attributes[index].clone(),
+            affected_attributes_json: affected_attributes[index].clone(),
+            source_id: source_ids[index].clone(),
+            source_runtime_id: source_runtime_ids[index].clone(),
+        });
+    }
+    Ok(vulnerabilities)
 }
 
 fn cloud_attack_path_node(row: &Row, prefix: &str) -> Result<CloudAttackPathNode, StoreError> {
@@ -7815,36 +8147,152 @@ mod tests {
     #[test]
     fn cloud_attack_path_query_is_closed_tenant_scoped_and_bounded() {
         let tenant = TenantId::parse("writer").expect("tenant");
-        assert!(validate_cloud_attack_path_request("", "", 1, 1).is_ok());
-        assert!(validate_cloud_attack_path_request("prod", "runtime-a", 100, 6).is_ok());
-        assert!(validate_cloud_attack_path_request("", "", 0, 4).is_err());
-        assert!(validate_cloud_attack_path_request("", "", 101, 4).is_err());
-        assert!(validate_cloud_attack_path_request("", "", 10, 0).is_err());
-        assert!(validate_cloud_attack_path_request("", "", 10, 7).is_err());
-        assert!(validate_cloud_attack_path_request(&"a".repeat(257), "", 10, 4).is_err());
+        let request = |account_id: &str, runtime_id: &str| CloudAttackPathQuery {
+            account_id: account_id.to_owned(),
+            runtime_id: runtime_id.to_owned(),
+            ..CloudAttackPathQuery::default()
+        };
+        assert!(validate_cloud_attack_path_request(&request("", ""), 1, 1).is_ok());
+        assert!(validate_cloud_attack_path_request(&request("prod", "runtime-a"), 100, 6).is_ok());
+        assert!(validate_cloud_attack_path_request(&request("", ""), 0, 4).is_err());
+        assert!(validate_cloud_attack_path_request(&request("", ""), 101, 4).is_err());
+        assert!(validate_cloud_attack_path_request(&request("", ""), 10, 0).is_err());
+        assert!(validate_cloud_attack_path_request(&request("", ""), 10, 7).is_err());
+        assert!(validate_cloud_attack_path_request(&request(&"a".repeat(257), ""), 10, 4).is_err());
         assert!(tenant.as_str().starts_with("writer"));
 
         for relation_type in ["RELATION", "RELATION_ASSERTION"] {
-            let counts = cloud_attack_path_counts_statement(6, relation_type);
-            let samples = cloud_attack_path_samples_statement(6, relation_type);
-            for statement in [&counts, &samples] {
-                assert!(statement.contains("tenant_id: $tenant_id"));
-                assert!(statement.contains(&format!("[:{relation_type}*1..6]")));
-                assert!(statement.contains("rel.relation IN $traversal_relations"));
-                assert!(statement.contains("access.relation IN $access_relations"));
-                assert!(statement.contains("$runtime_id = ''"));
-                assert!(!statement.contains("__RELATION_TYPE__"));
-                assert!(!statement.contains("__DEPTH__"));
+            for vulnerability_filtered in [false, true] {
+                let counts =
+                    cloud_attack_path_counts_statement(6, relation_type, vulnerability_filtered);
+                let samples =
+                    cloud_attack_path_samples_statement(6, relation_type, vulnerability_filtered);
+                for statement in [&counts, &samples] {
+                    assert!(statement.contains("tenant_id: $tenant_id"));
+                    assert!(statement.contains(&format!("[:{relation_type}*1..6]")));
+                    assert!(statement.contains("rel.relation IN $traversal_relations"));
+                    assert!(statement.contains("access.relation IN $access_relations"));
+                    assert!(statement.contains("$runtime_id = ''"));
+                    assert!(statement.contains("$asset_urn = ''"));
+                    assert!(statement.contains("$principal_urn = ''"));
+                    assert!(statement.contains("$entry_entity_type = ''"));
+                    assert!(!statement.contains("__RELATION_TYPE__"));
+                    assert!(!statement.contains("__DEPTH__"));
+                    for keyword in ["CREATE", "MERGE", "DELETE", " SET ", "REMOVE"] {
+                        assert!(!statement.contains(keyword), "{keyword} in read statement");
+                    }
+                }
+                assert!(counts.contains("count(DISTINCT exposed)"));
+                assert_eq!(
+                    counts.contains("relation: 'affected_by'"),
+                    vulnerability_filtered,
+                    "counts only pay for the overlay when a vulnerability pivot is active"
+                );
+                assert!(samples.contains("relation: 'owned_by'"));
+                assert!(samples.contains(&format!(
+                    "[affected:{relation_type} {{tenant_id: $tenant_id, relation: 'affected_by'}}]"
+                )));
+                assert!(samples.contains("LIMIT $vulnerability_limit"));
+                assert!(samples.contains("vulnerability_affected_attributes_jsons"));
+                assert!(samples.contains(
+                    "ORDER BY account.label, exposed.label, principal.label, permission.label"
+                ));
+                assert!(samples.ends_with("LIMIT $row_limit"));
+                let overlay = samples
+                    .find("relation: 'affected_by'")
+                    .expect("overlay present");
+                let row_limit = samples.find("LIMIT $row_limit").expect("row limit");
+                assert_eq!(
+                    overlay < row_limit,
+                    vulnerability_filtered,
+                    "filtered overlay must run before the row limit so counts and samples agree"
+                );
+                assert_eq!(
+                    samples.contains("WITH * WHERE size(vulnerability_urns) > 0"),
+                    vulnerability_filtered
+                );
             }
-            assert!(counts.contains("count(DISTINCT exposed)"));
-            assert!(samples.contains("relation: 'owned_by'"));
-            assert!(samples.contains(
-                "ORDER BY account.label, exposed.label, principal.label, permission.label"
-            ));
-            assert!(samples.ends_with("LIMIT $row_limit"));
         }
         assert_eq!(cloud_attack_path_traversal_relations().len(), 7);
         assert_eq!(cloud_attack_path_access_relations().len(), 4);
+        assert!(cloud_attack_path_resolved_vulnerability_statuses().contains(&"closed".to_owned()));
+    }
+
+    #[test]
+    fn cloud_attack_path_pivots_are_validated() {
+        let base = CloudAttackPathQuery::default();
+        assert!(!base.vulnerability_filtered());
+        let accepted = CloudAttackPathQuery {
+            asset_urn: "urn:cerebro:writer:aws_ec2_instance:i-0abc".to_owned(),
+            principal_urn: "urn:cerebro:writer:aws_role:arn:aws:iam::123456789012:role/web"
+                .to_owned(),
+            vulnerability_id: "cve-2026-0001".to_owned(),
+            package_name: "openssl".to_owned(),
+            region: "us-east-1".to_owned(),
+            repository: "orders".to_owned(),
+            entry_entity_type: "aws.ec2.instance".to_owned(),
+            exploitable_only: true,
+            ..CloudAttackPathQuery::default()
+        };
+        assert!(accepted.vulnerability_filtered());
+        assert!(validate_cloud_attack_path_request(&accepted, 25, 4).is_ok());
+        for rejected in [
+            CloudAttackPathQuery {
+                vulnerability_id: "CVE-2026-0001".to_owned(),
+                ..CloudAttackPathQuery::default()
+            },
+            CloudAttackPathQuery {
+                package_name: "open\"ssl".to_owned(),
+                ..CloudAttackPathQuery::default()
+            },
+            CloudAttackPathQuery {
+                region: "us east".to_owned(),
+                ..CloudAttackPathQuery::default()
+            },
+            CloudAttackPathQuery {
+                repository: "orders\\x".to_owned(),
+                ..CloudAttackPathQuery::default()
+            },
+            CloudAttackPathQuery {
+                vulnerability_id: "a".repeat(65),
+                ..CloudAttackPathQuery::default()
+            },
+            CloudAttackPathQuery {
+                asset_urn: " urn".to_owned(),
+                ..CloudAttackPathQuery::default()
+            },
+            CloudAttackPathQuery {
+                principal_urn: "a".repeat(1025),
+                ..CloudAttackPathQuery::default()
+            },
+        ] {
+            assert!(validate_cloud_attack_path_request(&rejected, 25, 4).is_err());
+        }
+        for (flagged, expected) in [
+            (
+                CloudAttackPathQuery {
+                    vulnerable_only: true,
+                    ..CloudAttackPathQuery::default()
+                },
+                true,
+            ),
+            (
+                CloudAttackPathQuery {
+                    package_name: "openssl".to_owned(),
+                    ..CloudAttackPathQuery::default()
+                },
+                true,
+            ),
+            (
+                CloudAttackPathQuery {
+                    region: "us-east-1".to_owned(),
+                    ..CloudAttackPathQuery::default()
+                },
+                false,
+            ),
+        ] {
+            assert_eq!(flagged.vulnerability_filtered(), expected);
+        }
     }
 
     #[test]
@@ -7903,6 +8351,7 @@ mod tests {
         let principal = format!("urn:cerebro:{tenant}:principal:admin");
         let permission = format!("urn:cerebro:{tenant}:permission:admin");
         let owner = format!("urn:cerebro:{tenant}:team:security");
+        let vulnerability = format!("urn:cerebro:{tenant}:vulnerability:cve-2026-0001");
         graph
             .run(
                 query(
@@ -7924,6 +8373,18 @@ CREATE (exposed)-[:RELATION_ASSERTION {tenant_id: $tenant, relation: 'runs_as', 
 CREATE (principal)-[:RELATION_ASSERTION {tenant_id: $tenant, relation: 'can_admin', source_id: 'aws', runtime_id: $runtime, attributes_json: '{"is_admin":"true"}'}]->(permission)
 CREATE (permission)-[:RELATION_ASSERTION {tenant_id: $tenant, relation: 'belongs_to', source_id: 'aws', runtime_id: $runtime, attributes_json: '{}'}]->(account)
 CREATE (exposed)-[:RELATION_ASSERTION {tenant_id: $tenant, relation: 'owned_by', source_id: 'aws', runtime_id: $runtime, attributes_json: '{}'}]->(owner)
+CREATE (vulnerability:Entity {tenant_id: $tenant, urn: $vulnerability, entity_type: 'vulnerability', label: 'CVE-2026-0001', attributes_json: '{"known_exploited":"true","severity":"critical"}'})
+CREATE (closed:Entity {tenant_id: $tenant, urn: $closed, entity_type: 'vulnerability', label: 'CVE-2026-0002', attributes_json: '{"severity":"high"}'})
+CREATE (exposed)-[:RELATION {tenant_id: $tenant, relation: 'affected_by', source_id: 'aws', runtime_id: $runtime, attributes_json: '{"package":"openssl","status":"active","exploit_available":"true"}'}]->(vulnerability)
+CREATE (exposed)-[:RELATION_ASSERTION {tenant_id: $tenant, relation: 'affected_by', source_id: 'aws', runtime_id: $runtime, attributes_json: '{"package":"openssl","status":"active","exploit_available":"true"}'}]->(vulnerability)
+CREATE (exposed)-[:RELATION {tenant_id: $tenant, relation: 'affected_by', source_id: 'aws', runtime_id: $runtime, attributes_json: '{"package":"zlib","status":"closed"}'}]->(closed)
+CREATE (exposed)-[:RELATION_ASSERTION {tenant_id: $tenant, relation: 'affected_by', source_id: 'aws', runtime_id: $runtime, attributes_json: '{"package":"zlib","status":"closed"}'}]->(closed)
+CREATE (image:Entity {tenant_id: $tenant, urn: $image, entity_type: 'aws.ecr.container.image', label: 'orders@sha256:feedface', attributes_json: '{"repository":"orders"}'})
+CREATE (image_vulnerability:Entity {tenant_id: $tenant, urn: $image_vulnerability, entity_type: 'vulnerability', label: 'CVE-2026-0003', attributes_json: '{"severity":"medium"}'})
+CREATE (exposed)-[:RELATION {tenant_id: $tenant, relation: 'depends_on', source_id: 'aws', runtime_id: $runtime, attributes_json: '{}'}]->(image)
+CREATE (exposed)-[:RELATION_ASSERTION {tenant_id: $tenant, relation: 'depends_on', source_id: 'aws', runtime_id: $runtime, attributes_json: '{}'}]->(image)
+CREATE (image)-[:RELATION {tenant_id: $tenant, relation: 'affected_by', source_id: 'aws', runtime_id: $runtime, attributes_json: '{"package":"busybox","status":"active"}'}]->(image_vulnerability)
+CREATE (image)-[:RELATION_ASSERTION {tenant_id: $tenant, relation: 'affected_by', source_id: 'aws', runtime_id: $runtime, attributes_json: '{"package":"busybox","status":"active"}'}]->(image_vulnerability)
 CREATE (:OrganizationalGraphRevision {tenant_id: $tenant, graph_revision: 42})"#,
                 )
                 .param("tenant", tenant.clone())
@@ -7933,13 +8394,28 @@ CREATE (:OrganizationalGraphRevision {tenant_id: $tenant, graph_revision: 42})"#
                 .param("account", account.clone())
                 .param("principal", principal.clone())
                 .param("permission", permission.clone())
-                .param("owner", owner.clone()),
+                .param("owner", owner.clone())
+                .param("vulnerability", vulnerability.clone())
+                .param("closed", format!("urn:cerebro:{tenant}:vulnerability:cve-2026-0002"))
+                .param("image", format!("urn:cerebro:{tenant}:aws_ecr_container_image:orders"))
+                .param(
+                    "image_vulnerability",
+                    format!("urn:cerebro:{tenant}:vulnerability:cve-2026-0003"),
+                ),
             )
             .await?;
 
         let projector = Neo4jProjector::from_graph(graph.clone());
+        let scoped = |account_id: &str, runtime_id: &str, require_assertion_proof: bool| {
+            CloudAttackPathQuery {
+                account_id: account_id.to_owned(),
+                runtime_id: runtime_id.to_owned(),
+                require_assertion_proof,
+                ..CloudAttackPathQuery::default()
+            }
+        };
         let page = projector
-            .list_cloud_attack_paths(&tenant_id, "prod", runtime, true, 10, 4, 42)
+            .list_cloud_attack_paths(&tenant_id, &scoped("prod", runtime, true), 10, 4, 42)
             .await?;
         assert_eq!(page.tenant_id, tenant);
         assert_eq!(page.graph_revision, 42);
@@ -7965,19 +8441,101 @@ CREATE (:OrganizationalGraphRevision {tenant_id: $tenant, graph_revision: 42})"#
                 .contains("event-exposure")
         );
 
+        assert_eq!(
+            path.vulnerabilities.len(),
+            2,
+            "closed vulnerabilities are excluded"
+        );
+        assert_eq!(path.vulnerabilities[0].vulnerability.urn, vulnerability);
+        assert_eq!(path.vulnerabilities[0].step_urn, exposed);
+        assert_eq!(path.vulnerabilities[0].carrier.urn, exposed);
+        assert_eq!(path.vulnerabilities[0].carrier_relation, "");
+        assert_eq!(path.vulnerabilities[1].vulnerability.label, "CVE-2026-0003");
+        assert_eq!(path.vulnerabilities[1].step_urn, exposed);
+        assert_eq!(path.vulnerabilities[1].carrier_relation, "depends_on");
+        assert_eq!(
+            path.vulnerabilities[1].carrier.entity_kind,
+            "aws.ecr.container.image"
+        );
+        let by_repository = projector
+            .list_cloud_attack_paths(
+                &tenant_id,
+                &CloudAttackPathQuery {
+                    repository: "orders".to_owned(),
+                    ..CloudAttackPathQuery::default()
+                },
+                10,
+                4,
+                42,
+            )
+            .await?;
+        assert_eq!(by_repository.counts.paths, 1);
+        assert_eq!(by_repository.paths[0].vulnerabilities.len(), 1);
+        assert_eq!(
+            by_repository.paths[0].vulnerabilities[0]
+                .vulnerability
+                .label,
+            "CVE-2026-0003"
+        );
+        let exploitable_image = projector
+            .list_cloud_attack_paths(
+                &tenant_id,
+                &CloudAttackPathQuery {
+                    repository: "orders".to_owned(),
+                    exploitable_only: true,
+                    ..CloudAttackPathQuery::default()
+                },
+                10,
+                4,
+                42,
+            )
+            .await?;
+        assert_eq!(exploitable_image.counts.paths, 0);
+        assert!(exploitable_image.paths.is_empty());
+
         let logical = projector
-            .list_cloud_attack_paths(&tenant_id, "", "", false, 10, 4, 42)
+            .list_cloud_attack_paths(&tenant_id, &scoped("", "", false), 10, 4, 42)
             .await?;
         assert_eq!(logical.counts.paths, 1);
         assert_eq!(logical.paths.len(), 1);
         let unrelated = projector
-            .list_cloud_attack_paths(&tenant_id, "", "runtime-other", true, 10, 4, 42)
+            .list_cloud_attack_paths(&tenant_id, &scoped("", "runtime-other", true), 10, 4, 42)
             .await?;
         assert_eq!(unrelated.counts.paths, 0);
         assert!(unrelated.paths.is_empty());
+        let pivoted = projector
+            .list_cloud_attack_paths(
+                &tenant_id,
+                &CloudAttackPathQuery {
+                    vulnerability_id: "cve-2026-0001".to_owned(),
+                    package_name: "openssl".to_owned(),
+                    exploitable_only: true,
+                    ..CloudAttackPathQuery::default()
+                },
+                10,
+                4,
+                42,
+            )
+            .await?;
+        assert_eq!(pivoted.counts.paths, 1);
+        assert_eq!(pivoted.paths[0].vulnerabilities.len(), 1);
+        let closed_only = projector
+            .list_cloud_attack_paths(
+                &tenant_id,
+                &CloudAttackPathQuery {
+                    vulnerability_id: "cve-2026-0002".to_owned(),
+                    ..CloudAttackPathQuery::default()
+                },
+                10,
+                4,
+                42,
+            )
+            .await?;
+        assert_eq!(closed_only.counts.paths, 0);
+        assert!(closed_only.paths.is_empty());
         assert!(
             projector
-                .list_cloud_attack_paths(&tenant_id, "", "", true, 10, 4, 41)
+                .list_cloud_attack_paths(&tenant_id, &scoped("", "", true), 10, 4, 41)
                 .await
                 .is_err()
         );

@@ -962,6 +962,15 @@ func (s *QueryStore) ListCloudAttackPaths(ctx context.Context, request ports.Clo
 		Limit:                 uint32(request.Limit), // #nosec G115 -- validated above to 1..100.
 		MaxDepth:              uint32(request.Depth), // #nosec G115 -- validated above to 1..6.
 		ExpectedGraphRevision: request.ExpectedRevision,
+		AssetUrn:              strings.TrimSpace(request.Pivots.AssetURN),
+		PrincipalUrn:          strings.TrimSpace(request.Pivots.PrincipalURN),
+		VulnerabilityId:       strings.TrimSpace(request.Pivots.VulnerabilityID),
+		PackageName:           strings.TrimSpace(request.Pivots.PackageName),
+		Region:                strings.TrimSpace(request.Pivots.Region),
+		Repository:            strings.TrimSpace(request.Pivots.Repository),
+		EntryEntityType:       strings.TrimSpace(request.Pivots.EntryEntityType),
+		VulnerableOnly:        request.Pivots.VulnerableOnly,
+		ExploitableOnly:       request.Pivots.ExploitableOnly,
 	})
 	if err := s.auth.authorizeHeader(message.Header(), tenantID); err != nil {
 		return nil, err
@@ -1437,7 +1446,38 @@ func cloudAttackPathFromProto(path *cerebrographv1.CloudAttackPath) ports.CloudA
 		TraversalEdges:        traversalEdges,
 		PrivilegeEdge:         cloudAttackPathEdgeFromProto(path.GetPrivilegeEdge()),
 		PermissionAccountEdge: cloudAttackPathEdgeFromProto(path.GetPermissionAccountEdge()),
+		Vulnerabilities:       cloudAttackPathVulnerabilitiesFromProto(path.GetVulnerabilities()),
 	}
+}
+
+// cloudAttackPathVulnerabilitiesFromProto drops overlay rows missing a carrier
+// or vulnerability URN rather than failing the whole path: the overlay is
+// context, not proof.
+func cloudAttackPathVulnerabilitiesFromProto(values []*cerebrographv1.CloudAttackPathVulnerability) []ports.CloudAttackPathVulnerability {
+	if len(values) == 0 {
+		return nil
+	}
+	vulnerabilities := make([]ports.CloudAttackPathVulnerability, 0, len(values))
+	for _, value := range values {
+		if value == nil {
+			continue
+		}
+		converted := ports.CloudAttackPathVulnerability{
+			StepURN:                     strings.TrimSpace(value.GetStepUrn()),
+			Carrier:                     cloudAttackPathNodeFromProto(value.GetCarrier()),
+			CarrierRelation:             strings.TrimSpace(value.GetCarrierRelation()),
+			Vulnerability:               cloudAttackPathNodeFromProto(value.GetVulnerability()),
+			VulnerabilityAttributesJSON: value.GetVulnerabilityAttributesJson(),
+			AffectedAttributesJSON:      value.GetAffectedAttributesJson(),
+			SourceID:                    strings.TrimSpace(value.GetSourceId()),
+			SourceRuntimeID:             strings.TrimSpace(value.GetSourceRuntimeId()),
+		}
+		if converted.StepURN == "" || converted.Carrier.URN == "" || converted.Vulnerability.URN == "" {
+			continue
+		}
+		vulnerabilities = append(vulnerabilities, converted)
+	}
+	return vulnerabilities
 }
 
 func cloudAttackPathEdgeFromProto(edge *cerebrographv1.CloudAttackPathEdge) ports.CloudAttackPathEdge {
