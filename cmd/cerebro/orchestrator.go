@@ -57,6 +57,7 @@ type orchestratorOptions struct {
 	ShutdownContext context.Context           `json:"-"`
 	Iterations      uint32                    `json:"iterations"`
 	RunForever      bool                      `json:"run_forever,omitempty"`
+	Force           bool                      `json:"force,omitempty"`
 }
 
 type orchestratorResult struct {
@@ -111,7 +112,7 @@ type orchestratorJobMetadata struct {
 
 func runOrchestrator(args []string) error {
 	if len(args) == 0 || args[0] != "run" {
-		return usageError(fmt.Sprintf("usage: %s orchestrator run [runtime_id=<runtime-id>] [runtime_ids=<runtime-id>,<runtime-id>] [tenant_id=<tenant-id>] [source_id=<source-id>] [limit=N] [page_limit=N] [sync_event_limit=N] [event_limit=N] [graph_page_limit=N] [phase_timeout=15m] [graph_timeout=45m] [interval=30s] [iterations=N|forever]", os.Args[0]))
+		return usageError(fmt.Sprintf("usage: %s orchestrator run [runtime_id=<runtime-id>] [runtime_ids=<runtime-id>,<runtime-id>] [tenant_id=<tenant-id>] [source_id=<source-id>] [limit=N] [page_limit=N] [sync_event_limit=N] [event_limit=N] [graph_page_limit=N] [phase_timeout=15m] [graph_timeout=45m] [interval=30s] [iterations=N|forever] [force=true]", os.Args[0]))
 	}
 	options, err := parseOrchestratorOptions(args[1:])
 	if err != nil {
@@ -237,6 +238,12 @@ func parseOrchestratorOptions(args []string) (orchestratorOptions, error) {
 			}
 			options.RunForever = false
 			options.Iterations = uint32(parsed)
+		case "force":
+			parsed, err := strconv.ParseBool(strings.TrimSpace(value))
+			if err != nil {
+				return orchestratorOptions{}, fmt.Errorf("parse force: %w", err)
+			}
+			options.Force = parsed
 		default:
 			return orchestratorOptions{}, fmt.Errorf("unsupported orchestrator argument %q", key)
 		}
@@ -652,7 +659,7 @@ func runOrchestratorIteration(
 			Health:    sourcehealth.RecordFromRuntime(runtime, time.Now().UTC()),
 		}
 		emitOrchestratorJobRuntimeEvent(runtimeCtx, "platform.job.runtime.started", "running", iteration, runtime, runtimeResult, runtimeSpanAttrs)
-		if skipReason := orchestratorLifecycleSkipReason(runtime, explicitRuntimeRun, time.Now().UTC()); skipReason != "" {
+		if skipReason := orchestratorLifecycleSkipReason(runtime, options.Force, time.Now().UTC()); skipReason != "" {
 			runtimeResult.Sync = "skipped"
 			runtimeResult.syncMetrics.skipReason = skipReason
 			result.Runtimes = append(result.Runtimes, runtimeResult)

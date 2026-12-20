@@ -76,13 +76,14 @@ func orchestratorExplicitRuntimeRun(filter ports.SourceRuntimeFilter) bool {
 }
 
 // orchestratorLifecycleSkipReason applies operator lifecycle settings. Paused
-// runtimes never sync; a per-runtime interval is honored on scheduled passes
-// but not when an operator named the runtime explicitly.
-func orchestratorLifecycleSkipReason(runtime *cerebrov1.SourceRuntime, explicit bool, now time.Time) string {
+// runtimes never sync. A per-runtime interval is honored even when the run
+// names the runtime, because per-runtime deploy schedules pass runtime_id on
+// every tick; only force overrides it.
+func orchestratorLifecycleSkipReason(runtime *cerebrov1.SourceRuntime, force bool, now time.Time) string {
 	if sourcehealth.RuntimeDisabled(runtime) {
 		return orchestratorSyncSkipDisabled
 	}
-	if !explicit && !sourcehealth.RuntimeSyncDue(runtime, now) {
+	if !force && !sourcehealth.RuntimeSyncDue(runtime, now) {
 		return orchestratorSyncSkipNotDue
 	}
 	return ""

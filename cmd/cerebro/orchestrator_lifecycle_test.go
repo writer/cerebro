@@ -49,28 +49,70 @@ func TestRunOrchestratorIterationSkipsDisabledAndNotDueRuntimes(t *testing.T) {
 	}
 }
 
-func TestRunOrchestratorIterationExplicitRunIgnoresScheduleButNotPause(t *testing.T) {
-	scheduled := &cerebrov1.SourceRuntime{
+func notDueRuntime() *cerebrov1.SourceRuntime {
+	return &cerebrov1.SourceRuntime{
 		Id:           "runtime-1",
 		SourceId:     "missing-source",
 		Config:       map[string]string{"sync_interval_seconds": "3600"},
 		LastSyncedAt: timestamppb.New(time.Now().UTC().Add(-time.Minute)),
 	}
-	store := newScheduleRuntimeStore(&orchestratorRuntimeStore{runtime: scheduled, acquired: true})
+}
+
+func TestRunOrchestratorIterationExplicitRunHonorsSchedule(t *testing.T) {
+	store := newScheduleRuntimeStore(&orchestratorRuntimeStore{runtime: notDueRuntime(), acquired: true})
+	for _, filter := range []ports.SourceRuntimeFilter{{RuntimeID: "runtime-1"}, {RuntimeIDs: []string{"runtime-1"}}} {
+		result, err := runScheduleIteration(t, store, orchestratorOptions{Filter: filter})
+		if err != nil {
+			t.Fatalf("runOrchestratorIteration(%#v) error = %v", filter, err)
+		}
+		if store.leaseID != "" || len(result.Runtimes) != 1 || result.Runtimes[0].Sync != "skipped" || result.Runtimes[0].syncMetrics.skipReason != orchestratorSyncSkipNotDue {
+			t.Fatalf("explicit run leased %q with result %#v, want not_due skip", store.leaseID, result.Runtimes)
+		}
+	}
+}
+
+func TestRunOrchestratorIterationExplicitRunContinuesPendingCursor(t *testing.T) {
+	runtime := notDueRuntime()
+	runtime.NextCursor = &cerebrov1.SourceCursor{Opaque: "page-2"}
+	store := newScheduleRuntimeStore(&orchestratorRuntimeStore{runtime: runtime, acquired: true})
 	if _, err := runScheduleIteration(t, store, orchestratorOptions{Filter: ports.SourceRuntimeFilter{RuntimeID: "runtime-1"}}); err == nil {
-		t.Fatal("runOrchestratorIteration() error = nil, want explicit run to attempt sync")
+		t.Fatal("runOrchestratorIteration() error = nil, want sync attempt for a runtime with pages left")
 	}
 	if store.leaseID != "runtime-1" {
-		t.Fatalf("leased runtime = %q, want explicit run to sync a not-due runtime", store.leaseID)
+		t.Fatalf("leased runtime = %q, want a pending cursor to keep syncing inside the interval", store.leaseID)
+	}
+}
+
+func TestRunOrchestratorIterationForceIgnoresScheduleButNotPause(t *testing.T) {
+	store := newScheduleRuntimeStore(&orchestratorRuntimeStore{runtime: notDueRuntime(), acquired: true})
+	if _, err := runScheduleIteration(t, store, orchestratorOptions{Filter: ports.SourceRuntimeFilter{RuntimeID: "runtime-1"}, Force: true}); err == nil {
+		t.Fatal("runOrchestratorIteration() error = nil, want forced run to attempt sync")
+	}
+	if store.leaseID != "runtime-1" {
+		t.Fatalf("leased runtime = %q, want forced run to sync a not-due runtime", store.leaseID)
 	}
 
 	paused := &cerebrov1.SourceRuntime{Id: "runtime-1", SourceId: "missing-source", Config: map[string]string{"enabled": "false"}}
 	store = newScheduleRuntimeStore(&orchestratorRuntimeStore{runtime: paused, acquired: true})
-	result, err := runScheduleIteration(t, store, orchestratorOptions{Filter: ports.SourceRuntimeFilter{RuntimeID: "runtime-1"}})
+	result, err := runScheduleIteration(t, store, orchestratorOptions{Filter: ports.SourceRuntimeFilter{RuntimeID: "runtime-1"}, Force: true})
 	if err != nil {
 		t.Fatalf("runOrchestratorIteration(paused) error = %v", err)
 	}
 	if store.leaseID != "" || result.Runtimes[0].syncMetrics.skipReason != orchestratorSyncSkipDisabled {
-		t.Fatalf("paused explicit run leased %q with result %#v, want disabled skip", store.leaseID, result.Runtimes[0])
+		t.Fatalf("paused forced run leased %q with result %#v, want disabled skip", store.leaseID, result.Runtimes[0])
+	}
+}
+
+func TestParseOrchestratorOptionsForce(t *testing.T) {
+	options, err := parseOrchestratorOptions([]string{"runtime_id=runtime-1"})
+	if err != nil || options.Force {
+		t.Fatalf("parseOrchestratorOptions(no force) = %#v, %v; want force off by default", options, err)
+	}
+	options, err = parseOrchestratorOptions([]string{"runtime_id=runtime-1", "force=true"})
+	if err != nil || !options.Force {
+		t.Fatalf("parseOrchestratorOptions(force=true) = %#v, %v; want force on", options, err)
+	}
+	if _, err := parseOrchestratorOptions([]string{"force=maybe"}); err == nil {
+		t.Fatal("parseOrchestratorOptions(force=maybe) error = nil, want error")
 	}
 }
