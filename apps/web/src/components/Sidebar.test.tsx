@@ -67,6 +67,7 @@ describe("isSidebarLinkActive", () => {
       "/inventory/saas",
       "/inventory/code",
       "/inventory/devices",
+      "/inventory/provenance",
     ]);
   });
 
