@@ -96,6 +96,7 @@ func awsECSTaskProjections(event *cerebrov1.EventEnvelope) ([]*ports.ProjectedEn
 	if taskDefinitionURN != "" {
 		addLink(linkMap, projectedLink(tenantID, event.GetSourceId(), taskURN, taskDefinitionURN, relationDependsOn, map[string]string{"event_id": event.GetId(), "match_type": "ecs_task_task_definition"}))
 	}
+	addAWSECSContainerImageLinks(entityMap, linkMap, tenantID, event, taskURN, awsECSTaskRunningImageRefs(event.GetPayload()), "ecs_task_running_image")
 	return identityProjectionResult(entityMap, linkMap)
 }
 
@@ -123,6 +124,7 @@ func awsECSTaskDefinitionProjections(event *cerebrov1.EventEnvelope) ([]*ports.P
 	} {
 		addAWSComputeRoleLink(entityMap, linkMap, tenantID, event.GetSourceId(), event, taskDefinitionURN, role.arn, role.name, role.usage)
 	}
+	addAWSECSContainerImageLinks(entityMap, linkMap, tenantID, event, taskDefinitionURN, splitCSV(attributes["container_images"]), "ecs_task_definition_image")
 	return identityProjectionResult(entityMap, linkMap)
 }
 

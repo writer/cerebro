@@ -18,6 +18,8 @@ use cerebro_organizational_store::{
     CloudAttackPathNode as StoreCloudAttackPathNode,
     CloudAttackPathOwnership as StoreCloudAttackPathOwnership,
     CloudAttackPathPage as StoreCloudAttackPathPage,
+    CloudAttackPathQuery as StoreCloudAttackPathQuery,
+    CloudAttackPathVulnerability as StoreCloudAttackPathVulnerability,
     ComplianceImpactFact as StoreComplianceImpactFact,
     ComplianceImpactPage as StoreComplianceImpactPage, CrownJewelPath as StoreCrownJewelPath,
     CrownJewelPathPage as StoreCrownJewelPathPage, EffectiveAccessPath as StoreEffectiveAccessPath,
@@ -1044,9 +1046,20 @@ impl OrganizationalGraphService for GraphRpc {
             GRAPH_RPC_TIMEOUT,
             projection.list_cloud_attack_paths(
                 &tenant,
-                request.account_id,
-                request.runtime_id,
-                request.require_assertion_proof,
+                &StoreCloudAttackPathQuery {
+                    account_id: request.account_id.to_owned(),
+                    runtime_id: request.runtime_id.to_owned(),
+                    require_assertion_proof: request.require_assertion_proof,
+                    asset_urn: request.asset_urn.to_owned(),
+                    principal_urn: request.principal_urn.to_owned(),
+                    vulnerability_id: request.vulnerability_id.to_owned(),
+                    package_name: request.package_name.to_owned(),
+                    region: request.region.to_owned(),
+                    repository: request.repository.to_owned(),
+                    entry_entity_type: request.entry_entity_type.to_owned(),
+                    vulnerable_only: request.vulnerable_only,
+                    exploitable_only: request.exploitable_only,
+                },
                 limit,
                 depth,
                 request.expected_graph_revision,
@@ -2296,6 +2309,27 @@ fn cloud_attack_path(path: StoreCloudAttackPath) -> CloudAttackPath {
             .collect(),
         privilege_edge: cloud_attack_path_edge(path.privilege_edge).into(),
         permission_account_edge: cloud_attack_path_edge(path.permission_account_edge).into(),
+        vulnerabilities: path
+            .vulnerabilities
+            .into_iter()
+            .map(cloud_attack_path_vulnerability)
+            .collect(),
+        ..Default::default()
+    }
+}
+
+fn cloud_attack_path_vulnerability(
+    vulnerability: StoreCloudAttackPathVulnerability,
+) -> CloudAttackPathVulnerability {
+    CloudAttackPathVulnerability {
+        step_urn: vulnerability.step_urn,
+        carrier: cloud_attack_path_node(vulnerability.carrier).into(),
+        carrier_relation: vulnerability.carrier_relation,
+        vulnerability: cloud_attack_path_node(vulnerability.vulnerability).into(),
+        vulnerability_attributes_json: vulnerability.vulnerability_attributes_json,
+        affected_attributes_json: vulnerability.affected_attributes_json,
+        source_id: vulnerability.source_id,
+        source_runtime_id: vulnerability.source_runtime_id,
         ..Default::default()
     }
 }
@@ -2554,7 +2588,8 @@ mod tests {
         CloudAttackPathEdge as StoreCloudAttackPathEdge,
         CloudAttackPathNode as StoreCloudAttackPathNode,
         CloudAttackPathOwnership as StoreCloudAttackPathOwnership,
-        CloudAttackPathPage as StoreCloudAttackPathPage, EntityCatalogKindCount,
+        CloudAttackPathPage as StoreCloudAttackPathPage,
+        CloudAttackPathVulnerability as StoreCloudAttackPathVulnerability, EntityCatalogKindCount,
         EntityCatalogRelation, EntityCatalogRelationCount,
         ExposureCoverageAccount as StoreExposureAccount,
         ExposureCoverageCompleteness as StoreExposureCompleteness,
@@ -3215,12 +3250,37 @@ mod tests {
                 traversal_edges: vec![edge(exposed, "attached_to", principal.clone(), "forward")],
                 privilege_edge: edge(principal, "can_admin", permission.clone(), "forward"),
                 permission_account_edge: edge(permission, "belongs_to", account, "forward"),
+                vulnerabilities: vec![StoreCloudAttackPathVulnerability {
+                    step_urn: node("eni", "aws.network.interface").urn,
+                    carrier: node("image", "aws.ecr.container.image"),
+                    carrier_relation: "depends_on".to_owned(),
+                    vulnerability: node("cve-2026-0001", "vulnerability"),
+                    vulnerability_attributes_json: "{\"known_exploited\":\"true\"}".to_owned(),
+                    affected_attributes_json: "{\"exploit_available\":\"true\"}".to_owned(),
+                    source_id: "aws".to_owned(),
+                    source_runtime_id: "runtime-a".to_owned(),
+                }],
             }],
             truncated: false,
         });
         assert_eq!(attack_paths.counts.as_option().unwrap().paths, 1);
         assert_eq!(attack_paths.paths[0].access_relation, "can_admin");
         assert_eq!(attack_paths.paths[0].traversal_edges.len(), 1);
+        let vulnerability = &attack_paths.paths[0].vulnerabilities[0];
+        assert_eq!(vulnerability.carrier_relation, "depends_on");
+        assert_eq!(
+            vulnerability.carrier.as_option().unwrap().entity_kind,
+            "aws.ecr.container.image"
+        );
+        assert_eq!(
+            vulnerability.vulnerability.as_option().unwrap().label,
+            "cve-2026-0001"
+        );
+        assert!(
+            vulnerability
+                .affected_attributes_json
+                .contains("exploit_available")
+        );
 
         for direction in [
             StoreCatalogDirection::Incoming,

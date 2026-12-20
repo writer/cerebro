@@ -12,6 +12,7 @@ import (
 	"github.com/writer/cerebro/internal/graphquery"
 	"github.com/writer/cerebro/internal/graphstore"
 	knowledgetransport "github.com/writer/cerebro/internal/knowledge/transport"
+	"github.com/writer/cerebro/internal/sourcehttp/attackpaths"
 	"github.com/writer/cerebro/internal/workflowprojection"
 )
 
@@ -215,29 +216,6 @@ func (a *App) handleGetAWSPublicEndpointInsights(w http.ResponseWriter, r *http.
 		AccountID: r.URL.Query().Get("account_id"),
 		Region:    r.URL.Query().Get("region"),
 		Search:    r.URL.Query().Get("search"),
-		Limit:     limit,
-	})
-	if err != nil {
-		writeGraphQueryError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
-}
-
-func (a *App) handleGetAttackPaths(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.URL.Query().Get("tenant_id")
-	if err := authorizeTenantID(r.Context(), tenantID); err != nil {
-		writeGraphQueryError(w, err)
-		return
-	}
-	limit, err := uint32QueryParam(r, "limit")
-	if err != nil {
-		writeGraphQueryError(w, err)
-		return
-	}
-	result, err := a.graphQueryService().GetAttackPaths(r.Context(), graphquery.AttackPathRequest{
-		TenantID:  tenantID,
-		AccountID: r.URL.Query().Get("account_id"),
 		Limit:     limit,
 	})
 	if err != nil {
@@ -457,4 +435,16 @@ func (a *App) handleCheckGraphIngestHealth(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeProtoJSON(w, http.StatusOK, graphIngestHealthResponse(result))
+}
+
+func (a *App) attackPaths() attackpaths.Handler {
+	return attackpaths.NewHandler(a.graphQueryService, a.deps.StateStore, attackpaths.Scope{AuthorizeTenant: authorizeTenantID, ResolveTenant: effectiveTenantFilter, AuthorizeURN: authorizeCerebroURNTenant}, writeGraphQueryError)
+}
+
+func (a *App) mcpAttackPaths(r *http.Request, name string, args map[string]any) (any, error) {
+	value, limit, err := a.attackPaths().CallTool(r.Context(), name, args)
+	if err != nil || limit == 0 {
+		return map[string]any(value), err
+	}
+	return mcpAddResponseMetadata(map[string]any(value), mcpResponseMetadata(limit, mcpMapArrayCount(map[string]any(value), "paths"), nil)), nil
 }

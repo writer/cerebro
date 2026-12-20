@@ -34,7 +34,7 @@ func TestTraverseRequiresTypedRuntimeAndTenant(t *testing.T) {
 }
 
 func TestTraverseUsesTypedCloudAttackPathStore(t *testing.T) {
-	path := validTypedPath("writer")
+	path := validTypedPath()
 	typed := &typedAttackPathStore{result: &ports.CloudAttackPathResult{
 		TenantID: "writer",
 		Counts:   ports.CloudAttackPathCounts{Paths: 1, ExposedResources: 1, PrivilegedPrincipals: 1, CloudAccounts: 1},
@@ -69,7 +69,7 @@ func TestTraverseUsesTypedCloudAttackPathStore(t *testing.T) {
 }
 
 func TestTraverseRejectsMalformedTypedEnvelope(t *testing.T) {
-	valid := validTypedPath("writer")
+	valid := validTypedPath()
 	for name, result := range map[string]*ports.CloudAttackPathResult{
 		"nil":           nil,
 		"wrong tenant":  {TenantID: "other"},
@@ -86,7 +86,7 @@ func TestTraverseRejectsMalformedTypedEnvelope(t *testing.T) {
 }
 
 func TestTraverseDropsTypedPathWithoutCompleteProof(t *testing.T) {
-	path := validTypedPath("writer")
+	path := validTypedPath()
 	path.TraversalEdges = nil
 	result, err := New(&typedAttackPathStore{result: &ports.CloudAttackPathResult{
 		TenantID: "writer",
@@ -156,7 +156,8 @@ func TestBoundaryProofMatchesRequiresExactEndpointsAndAllowedPrivilege(t *testin
 	}
 }
 
-func validTypedPath(tenantID string) ports.CloudAttackPath {
+func validTypedPath() ports.CloudAttackPath {
+	const tenantID = "writer"
 	node := func(kind, suffix, label string) ports.CloudAttackPathNode {
 		return ports.CloudAttackPathNode{URN: "urn:cerebro:" + tenantID + ":" + suffix, EntityType: kind, Label: label}
 	}

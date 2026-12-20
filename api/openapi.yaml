@@ -6123,6 +6123,7 @@ paths:
   /platform/graph/attack-paths:
     get:
       summary: Query cloud attack paths
+      description: Lists public-exposure-to-privilege attack paths ranked by asset risk score under the tenant asset risk model, with open vulnerabilities on each workload step. Pivots narrow paths by asset, principal, vulnerability, package, region, image repository, and entry type.
       tags:
         - Graph
       parameters:
@@ -6140,9 +6141,98 @@ paths:
           schema:
             type: integer
             minimum: 1
+        - $ref: '#/components/parameters/attackPathAssetURNQuery'
+        - $ref: '#/components/parameters/attackPathPrincipalURNQuery'
+        - $ref: '#/components/parameters/attackPathVulnerabilityIDQuery'
+        - $ref: '#/components/parameters/attackPathPackageQuery'
+        - $ref: '#/components/parameters/attackPathRegionQuery'
+        - $ref: '#/components/parameters/attackPathRepositoryQuery'
+        - $ref: '#/components/parameters/attackPathEntryEntityTypeQuery'
+        - $ref: '#/components/parameters/attackPathVulnerableOnlyQuery'
+        - $ref: '#/components/parameters/attackPathExploitableOnlyQuery'
       responses:
         '200':
           description: Cloud attack paths.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttackPathResult'
+        '400':
+          description: Invalid filter or pivot.
+  /platform/graph/attack-paths/pivots:
+    get:
+      summary: Count cloud attack paths by pivot
+      description: Counts the highest-risk attack paths (bounded sample) by vulnerability, package, account, principal, entry type, exposed resource, and vulnerable workload. Truncated is set when the sample does not cover every matched path.
+      tags:
+        - Graph
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: account_id
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/attackPathAssetURNQuery'
+        - $ref: '#/components/parameters/attackPathPrincipalURNQuery'
+        - $ref: '#/components/parameters/attackPathVulnerabilityIDQuery'
+        - $ref: '#/components/parameters/attackPathPackageQuery'
+        - $ref: '#/components/parameters/attackPathRegionQuery'
+        - $ref: '#/components/parameters/attackPathRepositoryQuery'
+        - $ref: '#/components/parameters/attackPathEntryEntityTypeQuery'
+        - $ref: '#/components/parameters/attackPathVulnerableOnlyQuery'
+        - $ref: '#/components/parameters/attackPathExploitableOnlyQuery'
+      responses:
+        '200':
+          description: Attack path pivot counts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttackPathPivotSummary'
+        '400':
+          description: Invalid filter or pivot.
+  /platform/graph/attack-paths/explain:
+    get:
+      summary: Explain cloud attack paths
+      description: Explains the highest-risk attack paths for an asset, principal, or vulnerability hop by hop, with score factors, workload vulnerabilities, and remediation options. One of asset_urn, principal_urn, or vulnerability_id is required.
+      tags:
+        - Graph
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: account_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Number of paths to explain (default 3, maximum 10).
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/attackPathAssetURNQuery'
+        - $ref: '#/components/parameters/attackPathPrincipalURNQuery'
+        - $ref: '#/components/parameters/attackPathVulnerabilityIDQuery'
+        - $ref: '#/components/parameters/attackPathPackageQuery'
+        - $ref: '#/components/parameters/attackPathRegionQuery'
+        - $ref: '#/components/parameters/attackPathRepositoryQuery'
+        - $ref: '#/components/parameters/attackPathEntryEntityTypeQuery'
+        - $ref: '#/components/parameters/attackPathVulnerableOnlyQuery'
+        - $ref: '#/components/parameters/attackPathExploitableOnlyQuery'
+      responses:
+        '200':
+          description: Attack path explanations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttackPathExplanation'
+        '400':
+          description: Invalid filter or pivot, or no focus pivot.
   /platform/graph/risk-paths:
     get:
       summary: Score attack paths from one entity
@@ -9410,6 +9500,65 @@ components:
       required: true
       schema:
         type: string
+    attackPathAssetURNQuery:
+      name: asset_urn
+      in: query
+      description: Only paths whose proof path includes this asset URN.
+      schema:
+        type: string
+    attackPathPrincipalURNQuery:
+      name: principal_urn
+      in: query
+      description: Only paths that reach this identity or role URN.
+      schema:
+        type: string
+    attackPathVulnerabilityIDQuery:
+      name: vulnerability_id
+      in: query
+      description: Only paths with an open vulnerability with this identifier, such as a CVE. Case-insensitive.
+      schema:
+        type: string
+        maxLength: 64
+    attackPathPackageQuery:
+      name: package
+      in: query
+      description: Only paths with an open vulnerability in this package. Case-insensitive.
+      schema:
+        type: string
+        maxLength: 256
+    attackPathRegionQuery:
+      name: region
+      in: query
+      description: Only paths whose exposed resource is in this region.
+      schema:
+        type: string
+        maxLength: 64
+    attackPathRepositoryQuery:
+      name: repository
+      in: query
+      description: Only paths running a vulnerable image from this repository.
+      schema:
+        type: string
+        maxLength: 256
+    attackPathEntryEntityTypeQuery:
+      name: entry_entity_type
+      in: query
+      description: Only paths whose exposed resource has this entity type.
+      schema:
+        type: string
+        maxLength: 128
+    attackPathVulnerableOnlyQuery:
+      name: vulnerable_only
+      in: query
+      description: Only paths with at least one open workload vulnerability.
+      schema:
+        type: boolean
+    attackPathExploitableOnlyQuery:
+      name: exploitable_only
+      in: query
+      description: Only paths with a known-exploited, exploit-available, critical, or high vulnerability. Implies vulnerable_only.
+      schema:
+        type: boolean
     tenantIDQuery:
       name: tenant_id
       in: query
@@ -18429,6 +18578,353 @@ components:
                 type: number
         countermeasure_factor:
           type: number
+    AttackPathNode:
+      type: object
+      properties:
+        urn:
+          type: string
+        entity_type:
+          type: string
+        label:
+          type: string
+    AttackPathEdge:
+      type: object
+      properties:
+        from:
+          $ref: '#/components/schemas/AttackPathNode'
+        relation:
+          type: string
+        to:
+          $ref: '#/components/schemas/AttackPathNode'
+        direction:
+          type: string
+        source_id:
+          type: string
+        source_runtime_id:
+          type: string
+        assertion_runtime_ids:
+          type: array
+          items:
+            type: string
+        source_event_id:
+          type: string
+        observed_at:
+          type: string
+          format: date-time
+    AttackPathVulnerability:
+      type: object
+      properties:
+        step_urn:
+          type: string
+        carrier:
+          $ref: '#/components/schemas/AttackPathNode'
+        carrier_relation:
+          type: string
+          description: Empty when the step itself is affected; depends_on for an image the step depends on; running_task for an image run by a task of an ECS service step.
+        urn:
+          type: string
+        id:
+          type: string
+        label:
+          type: string
+        severity:
+          type: string
+        cvss:
+          type: number
+        epss:
+          type: number
+        known_exploited:
+          type: boolean
+        exploit_available:
+          type: string
+        fix_available:
+          type: string
+        package:
+          type: string
+        package_version:
+          type: string
+        fixed_version:
+          type: string
+        status:
+          type: string
+        exploitable:
+          type: boolean
+        exploit_probability:
+          type: number
+        drivers:
+          type: array
+          items:
+            type: string
+        source_id:
+          type: string
+        source_runtime_id:
+          type: string
+    AttackPathRisk:
+      type: object
+      properties:
+        score:
+          type: integer
+        level:
+          type: string
+          enum: [critical, high, medium, low]
+        probability:
+          type: number
+        value:
+          type: number
+        value_drivers:
+          type: array
+          items:
+            type: string
+        exploit_probability:
+          type: number
+        vulnerability_count:
+          type: integer
+        exploitable_vulnerabilities:
+          type: integer
+        known_exploited_vulnerabilities:
+          type: integer
+        hops:
+          type: array
+          items:
+            type: object
+            properties:
+              from:
+                $ref: '#/components/schemas/AttackPathNode'
+              relation:
+                type: string
+              to:
+                $ref: '#/components/schemas/AttackPathNode'
+              probability:
+                type: number
+              basis:
+                type: string
+                enum: [model, model_exploit, structural]
+        model_version:
+          type: string
+    AttackPathPivots:
+      type: object
+      properties:
+        asset_urn:
+          type: string
+        principal_urn:
+          type: string
+        vulnerability_id:
+          type: string
+        package:
+          type: string
+        region:
+          type: string
+        repository:
+          type: string
+        entry_entity_type:
+          type: string
+        vulnerable_only:
+          type: boolean
+        exploitable_only:
+          type: boolean
+    AttackPathFilters:
+      type: object
+      properties:
+        account_id:
+          type: string
+        runtime_id:
+          type: string
+        require_assertion_proof:
+          type: boolean
+        limit:
+          type: integer
+        pivots:
+          $ref: '#/components/schemas/AttackPathPivots'
+    AttackPath:
+      type: object
+      properties:
+        public_principal:
+          $ref: '#/components/schemas/AttackPathNode'
+        exposed_resource:
+          $ref: '#/components/schemas/AttackPathNode'
+        cloud_account:
+          $ref: '#/components/schemas/AttackPathNode'
+        principal:
+          $ref: '#/components/schemas/AttackPathNode'
+        permission:
+          $ref: '#/components/schemas/AttackPathNode'
+        ownerships:
+          type: array
+          items:
+            type: object
+            properties:
+              owner:
+                $ref: '#/components/schemas/AttackPathNode'
+              edge:
+                $ref: '#/components/schemas/AttackPathEdge'
+        reach_relation:
+          type: string
+        access_relation:
+          type: string
+        relation_chain:
+          type: array
+          items:
+            type: string
+        exposure_edge:
+          $ref: '#/components/schemas/AttackPathEdge'
+        resource_account_edge:
+          $ref: '#/components/schemas/AttackPathEdge'
+        traversal_edges:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPathEdge'
+        privilege_edge:
+          $ref: '#/components/schemas/AttackPathEdge'
+        permission_account_edge:
+          $ref: '#/components/schemas/AttackPathEdge'
+        vulnerabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPathVulnerability'
+        risk:
+          $ref: '#/components/schemas/AttackPathRisk'
+    AttackPathResult:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+        filters:
+          $ref: '#/components/schemas/AttackPathFilters'
+        counts:
+          type: object
+          properties:
+            paths:
+              type: integer
+            exposed_resources:
+              type: integer
+            privileged_principals:
+              type: integer
+            cloud_accounts:
+              type: integer
+        paths:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPath'
+        neighborhood_hint:
+          type: string
+        risk_model_version:
+          type: string
+        truncated:
+          type: boolean
+    AttackPathPivotBucket:
+      type: object
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+        entity_type:
+          type: string
+        paths:
+          type: integer
+        max_score:
+          type: integer
+        exploitable:
+          type: boolean
+    AttackPathPivotSummary:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+        filters:
+          $ref: '#/components/schemas/AttackPathFilters'
+        risk_model_version:
+          type: string
+        sample_size:
+          type: integer
+        total_paths:
+          type: integer
+        truncated:
+          type: boolean
+        vulnerable_paths:
+          type: integer
+        exploitable_paths:
+          type: integer
+        levels:
+          type: object
+          additionalProperties:
+            type: integer
+        vulnerabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPathPivotBucket'
+        packages:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPathPivotBucket'
+        accounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPathPivotBucket'
+        principals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPathPivotBucket'
+        entry_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPathPivotBucket'
+        exposed_resources:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPathPivotBucket'
+        vulnerable_carriers:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttackPathPivotBucket'
+    AttackPathExplanation:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+        filters:
+          $ref: '#/components/schemas/AttackPathFilters'
+        risk_model_version:
+          type: string
+        total_paths:
+          type: integer
+        paths:
+          type: array
+          items:
+            type: object
+            properties:
+              summary:
+                type: string
+              risk:
+                $ref: '#/components/schemas/AttackPathRisk'
+              steps:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    node:
+                      $ref: '#/components/schemas/AttackPathNode'
+                    role:
+                      type: string
+                      enum: [entry, exposed_resource, traversal, principal, permission]
+                    vulnerabilities:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/AttackPathVulnerability'
+              remediation:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    kind:
+                      type: string
+                      enum: [patch_vulnerability, remove_exposure, reduce_privilege]
+                    description:
+                      type: string
+                    target_urn:
+                      type: string
+              path:
+                $ref: '#/components/schemas/AttackPath'
     AssetRiskPathsResponse:
       type: object
       properties:

@@ -855,6 +855,66 @@ func TestQueryStoreCloudAttackPathsUsesTypedRustRPC(t *testing.T) {
 	}
 }
 
+func TestQueryStoreCloudAttackPathsForwardsPivotsAndVulnerabilityOverlay(t *testing.T) {
+	node := func(kind, urn, label string) *cerebrographv1.CloudAttackPathNode {
+		return &cerebrographv1.CloudAttackPathNode{Urn: urn, EntityKind: kind, Label: label}
+	}
+	edge := func(from *cerebrographv1.CloudAttackPathNode, relation string, to *cerebrographv1.CloudAttackPathNode) *cerebrographv1.CloudAttackPathEdge {
+		return &cerebrographv1.CloudAttackPathEdge{From: from, Relation: relation, To: to, Direction: "forward"}
+	}
+	public := node("aws.public_principal", "urn:cerebro:tenant-a:public:internet", "public")
+	exposed := node("aws.ec2.instance", "urn:cerebro:tenant-a:aws_ec2_instance:i-1", "web")
+	account := node("cloud.account", "urn:cerebro:tenant-a:cloud_account:prod", "prod")
+	principal := node("aws.role", "urn:cerebro:tenant-a:aws_role:web", "web")
+	permission := node("aws.policy", "urn:cerebro:tenant-a:aws_policy:admin", "AdministratorAccess")
+	vulnerability := node("vulnerability", "urn:cerebro:tenant-a:vulnerability:cve-2026-0001", "CVE-2026-0001")
+	server := newGraphTestServer(t, graphServiceStub{
+		cloudAttackPaths: func(_ context.Context, request *connect.Request[cerebrographv1.ListCloudAttackPathsRequest]) (*connect.Response[cerebrographv1.ListCloudAttackPathsResponse], error) {
+			msg := request.Msg
+			if msg.GetAssetUrn() != exposed.Urn || msg.GetPrincipalUrn() != principal.Urn || msg.GetVulnerabilityId() != "cve-2026-0001" ||
+				msg.GetPackageName() != "openssl" || msg.GetRegion() != "us-east-1" || msg.GetRepository() != "orders" ||
+				msg.GetEntryEntityType() != "aws.ec2.instance" || !msg.GetVulnerableOnly() || !msg.GetExploitableOnly() {
+				t.Fatalf("pivots not forwarded: %#v", msg)
+			}
+			return connect.NewResponse(&cerebrographv1.ListCloudAttackPathsResponse{
+				TenantId: "tenant-a", GraphRevision: 7,
+				Counts: &cerebrographv1.CloudAttackPathCounts{Paths: 1, ExposedResources: 1, PrivilegedPrincipals: 1, CloudAccounts: 1},
+				Paths: []*cerebrographv1.CloudAttackPath{{
+					PublicPrincipal: public, ExposedResource: exposed, CloudAccount: account, Principal: principal, Permission: permission,
+					ReachRelation: "can_reach", AccessRelation: "can_admin", RelationChain: []string{"runs_as"},
+					ExposureEdge: edge(public, "can_reach", exposed), ResourceAccountEdge: edge(exposed, "belongs_to", account),
+					TraversalEdges: []*cerebrographv1.CloudAttackPathEdge{edge(exposed, "runs_as", principal)},
+					PrivilegeEdge:  edge(principal, "can_admin", permission), PermissionAccountEdge: edge(permission, "belongs_to", account),
+					Vulnerabilities: []*cerebrographv1.CloudAttackPathVulnerability{
+						{StepUrn: exposed.Urn, Carrier: exposed, Vulnerability: vulnerability, AffectedAttributesJson: `{"exploit_available":"true"}`, SourceId: "aws"},
+						{StepUrn: exposed.Urn, Carrier: exposed},
+						nil,
+					},
+				}},
+			}), nil
+		},
+	})
+	defer server.Close()
+	store, err := NewQueryStore(nil, server.URL, testSharedSecret, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := store.ListCloudAttackPaths(context.Background(), ports.CloudAttackPathRequest{
+		TenantID: "tenant-a", Limit: 10, Depth: 4,
+		Pivots: ports.CloudAttackPathPivots{
+			AssetURN: exposed.Urn, PrincipalURN: principal.Urn, VulnerabilityID: " cve-2026-0001 ", PackageName: "openssl",
+			Region: "us-east-1", Repository: "orders", EntryEntityType: "aws.ec2.instance", VulnerableOnly: true, ExploitableOnly: true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vulnerabilities := result.Paths[0].Vulnerabilities
+	if len(vulnerabilities) != 1 || vulnerabilities[0].Vulnerability.URN != vulnerability.Urn || vulnerabilities[0].AffectedAttributesJSON != `{"exploit_available":"true"}` {
+		t.Fatalf("vulnerabilities = %#v", vulnerabilities)
+	}
+}
+
 func TestQueryStoreCrownJewelPathsUsesTypedRustRPC(t *testing.T) {
 	entity := func(urn, kind, label string) *cerebrographv1.GraphEntity {
 		return &cerebrographv1.GraphEntity{EntityId: urn, AgentKey: urn, EntityKind: kind, Label: label, SourceRuntimeId: "runtime-a"}

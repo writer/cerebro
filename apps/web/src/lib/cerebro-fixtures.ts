@@ -9,6 +9,7 @@ import type {
   GRCVendorDiscovery,
 } from "@/lib/grc";
 import { assetRiskFixtureResponse, resetAssetRiskFixturesForTests } from "@/lib/asset-risk-fixtures";
+import { attackGraphFixtureFor } from "@/lib/attack-graph-fixtures";
 import { isCerebroFixtureMode } from "@/lib/fixture-mode";
 import { findingRuleFixtureResponse, resetFindingRuleFixturesForTests } from "@/lib/finding-rule-fixtures";
 import { inventoryGroupFor, inventoryGroupForEntityType } from "@/lib/inventory-groups";
@@ -5215,6 +5216,11 @@ export const cerebroFixtureResponseFor = ({
 
   if (normalizedPath === "platform/graph/neighborhood") {
     return jsonFixture(graph);
+  }
+
+  const attackGraphFixture = attackGraphFixtureFor(normalizedPath, tenantID, searchParams);
+  if (attackGraphFixture) {
+    return jsonFixture(attackGraphFixture);
   }
 
   if (normalizedPath === "user/preferences") {

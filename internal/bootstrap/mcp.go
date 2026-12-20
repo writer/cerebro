@@ -36,6 +36,7 @@ import (
 	"github.com/writer/cerebro/internal/riskplan"
 	"github.com/writer/cerebro/internal/sourcecdk"
 	"github.com/writer/cerebro/internal/sourcecertification"
+	"github.com/writer/cerebro/internal/sourcehttp/attackpaths"
 	"github.com/writer/cerebro/internal/sourceops"
 	"github.com/writer/cerebro/internal/sourceruntime"
 	"github.com/writer/cerebro/internal/telemetry"
@@ -632,6 +633,8 @@ func (app *App) mcpToolStructuredContent(r *http.Request, name string, args map[
 		return app.mcpGraphImpact(r, args)
 	case "cerebro.graph.paths":
 		return app.mcpGraphPaths(r, args)
+	case attackpaths.ToolList, attackpaths.ToolPivots, attackpaths.ToolExplain:
+		return app.mcpAttackPaths(r, name, args)
 	case "cerebro.graph.facts.list":
 		return app.mcpGraphFactsList(r, args)
 	case "cerebro.graph.facts.explain":
@@ -2842,6 +2845,9 @@ func mcpTools() []mcpTool {
 	}
 	tools = append(tools, mcpAssessmentTools()...)
 	tools = append(tools, mcpVulnerabilityTools()...)
+	for _, tool := range attackpaths.ToolDefinitions() {
+		tools = append(tools, mcpTool{Name: tool.Name, Title: tool.Title, Description: tool.Description, InputSchema: tool.InputSchema, OutputSchema: mcpOutputSchema(nil), Annotations: mcpReadOnlyAnnotations(tool.Title)})
+	}
 	tools = append(tools, decisionPacketMCPTool())
 	for _, definition := range mcpoperations.TaskToolDefinitions(mcpoperations.TaskToolLimits{Evidence: maxMCPEvidenceLimit, Assets: maxMCPAssetLimit, Actions: riskplan.MaxCandidateLimit, Findings: maxMCPRiskLimit, ResourceRoots: maxMCPRiskActionRoots, Graph: maxMCPRiskActionGraph}) {
 		tools = append(tools, mcpTool{Name: definition.Name, Title: definition.Title, Description: definition.Description, InputSchema: definition.InputSchema, OutputSchema: mcpoperations.TaskOutputSchema(), Annotations: mcpReadOnlyAnnotations(definition.Title)})

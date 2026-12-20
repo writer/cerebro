@@ -170,13 +170,7 @@ func addCloudFindingCorrelation(entities map[string]*ports.ProjectedEntity, link
 		addLink(links, projectedLink(tenantID, event.GetSourceId(), resourceURN, findingURN, relationRepresents, cloudFindingLinkAttributes(event, provider, family, "cloud_provider_finding")))
 	}
 
-	affectedIDRaw := firstNonEmpty(attributes["affected_resource_id"], attributes["assessed_resource_id"])
-	if affectedIDRaw == "" {
-		return
-	}
-	affectedType := cloudFindingAffectedResourceType(provider, firstNonEmpty(attributes["affected_resource_type"], attributes["assessed_resource_type"]), affectedIDRaw)
-	affectedID := cloudFindingAffectedResourceID(provider, affectedType, affectedIDRaw, firstNonEmpty(attributes["affected_resource_name"], attributes["assessed_resource_name"]))
-	affectedURN := projectionURN(tenantID, provider+"_"+affectedType, affectedID)
+	affectedURN, affectedType, affectedID := cloudFindingAffectedResource(tenantID, provider, attributes)
 	if affectedURN == "" || affectedURN == resourceURN {
 		return
 	}
@@ -295,6 +289,47 @@ func cloudFindingAffectedResourceType(provider string, rawType string, resourceI
 		}
 	}
 	return firstNonEmpty(normalized, "resource")
+}
+
+// cloudFindingAffectedResource resolves the affected resource of a cloud
+// provider finding to the same URN the provider's resource projector mints, so
+// finding evidence lands on the inventory node instead of a parallel stub.
+func cloudFindingAffectedResource(tenantID string, provider string, attributes map[string]string) (string, string, string) {
+	affectedIDRaw := firstNonEmpty(attributes["affected_resource_id"], attributes["assessed_resource_id"])
+	if affectedIDRaw == "" {
+		return "", "", ""
+	}
+	affectedType := cloudFindingAffectedResourceType(provider, firstNonEmpty(attributes["affected_resource_type"], attributes["assessed_resource_type"]), affectedIDRaw)
+	affectedID := cloudFindingAffectedResourceID(provider, affectedType, affectedIDRaw, firstNonEmpty(attributes["affected_resource_name"], attributes["assessed_resource_name"]))
+	if provider == "aws" {
+		affectedID = awsCanonicalFindingResourceID(affectedType, affectedID, attributes)
+	}
+	return projectionURN(tenantID, provider+"_"+affectedType, affectedID), affectedType, affectedID
+}
+
+// awsCanonicalFindingResourceID aligns finding resource identifiers with the
+// AWS resource projector: Lambda resources are keyed by the unqualified
+// function ARN, and ECR images by registry/repository@digest rather than the
+// repository ARN form Inspector reports.
+func awsCanonicalFindingResourceID(resourceType string, resourceID string, attributes map[string]string) string {
+	switch resourceType {
+	case "lambda_function":
+		return awsUnqualifiedLambdaFunctionARN(resourceID)
+	case "ecr_container_image":
+		if imageURI := strings.TrimSpace(attributes["image_uri"]); imageURI != "" {
+			return imageURI
+		}
+	}
+	return resourceID
+}
+
+func awsUnqualifiedLambdaFunctionARN(value string) string {
+	value = strings.TrimSpace(value)
+	parts := strings.Split(value, ":")
+	if len(parts) > 7 && parts[0] == "arn" && parts[2] == "lambda" && parts[5] == "function" {
+		return strings.Join(parts[:7], ":")
+	}
+	return value
 }
 
 func cloudFindingAffectedResourceID(provider string, resourceType string, resourceID string, resourceName string) string {

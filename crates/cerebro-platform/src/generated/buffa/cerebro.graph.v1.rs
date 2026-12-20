@@ -10931,6 +10931,13 @@ pub struct CloudAttackPath {
         CloudAttackPathEdge,
         ::buffa::Inline<CloudAttackPathEdge>,
     >,
+    /// Field 15: `vulnerabilities`
+    #[serde(
+        rename = "vulnerabilities",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub vulnerabilities: ::buffa::alloc::vec::Vec<CloudAttackPathVulnerability>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -10952,6 +10959,7 @@ impl ::core::fmt::Debug for CloudAttackPath {
             .field("traversal_edges", &self.traversal_edges)
             .field("privilege_edge", &self.privilege_edge)
             .field("permission_account_edge", &self.permission_account_edge)
+            .field("vulnerabilities", &self.vulnerabilities)
             .finish()
     }
 }
@@ -11083,6 +11091,14 @@ impl ::buffa::Message for CloudAttackPath {
                 += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
                     + inner_size as u64;
         }
+        for v in &self.vulnerabilities {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                    + inner_size as u64;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
     }
@@ -11189,6 +11205,14 @@ impl ::buffa::Message for CloudAttackPath {
                 buf,
             );
             self.permission_account_edge.write_to(__cache, buf);
+        }
+        for v in &self.vulnerabilities {
+            ::buffa::types::put_len_delimited_header(
+                15u32,
+                u64::from(__cache.consume_next()),
+                buf,
+            );
+            v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -11351,6 +11375,18 @@ impl ::buffa::Message for CloudAttackPath {
                     ctx,
                 )?;
             }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ctx.register_element_memory(
+                    ::buffa::__private::element_footprint(&elem),
+                )?;
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.vulnerabilities.push(elem);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -11373,6 +11409,7 @@ impl ::buffa::Message for CloudAttackPath {
         self.traversal_edges.clear();
         self.privilege_edge = ::buffa::MessageField::none();
         self.permission_account_edge = ::buffa::MessageField::none();
+        self.vulnerabilities.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -11403,6 +11440,345 @@ pub const __CLOUD_ATTACK_PATH_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = :
     type_url: "type.googleapis.com/cerebro.graph.v1.CloudAttackPath",
     to_json: ::buffa::type_registry::any_to_json::<CloudAttackPath>,
     from_json: ::buffa::type_registry::any_from_json::<CloudAttackPath>,
+    is_wkt: false,
+};
+/// One vulnerability observed on a workload along a cloud attack path. The
+/// carrier is the node holding the affected_by edge: the proof-path step itself
+/// or a container image the step depends on or runs.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct CloudAttackPathVulnerability {
+    /// Field 1: `step_urn`
+    #[serde(
+        rename = "stepUrn",
+        alias = "step_urn",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub step_urn: ::buffa::alloc::string::String,
+    /// Field 2: `carrier`
+    #[serde(
+        rename = "carrier",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub carrier: ::buffa::MessageField<
+        CloudAttackPathNode,
+        ::buffa::Inline<CloudAttackPathNode>,
+    >,
+    /// Field 3: `carrier_relation`
+    #[serde(
+        rename = "carrierRelation",
+        alias = "carrier_relation",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub carrier_relation: ::buffa::alloc::string::String,
+    /// Field 4: `vulnerability`
+    #[serde(
+        rename = "vulnerability",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub vulnerability: ::buffa::MessageField<
+        CloudAttackPathNode,
+        ::buffa::Inline<CloudAttackPathNode>,
+    >,
+    /// Field 5: `vulnerability_attributes_json`
+    #[serde(
+        rename = "vulnerabilityAttributesJson",
+        alias = "vulnerability_attributes_json",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub vulnerability_attributes_json: ::buffa::alloc::string::String,
+    /// Field 6: `affected_attributes_json`
+    #[serde(
+        rename = "affectedAttributesJson",
+        alias = "affected_attributes_json",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub affected_attributes_json: ::buffa::alloc::string::String,
+    /// Field 7: `source_id`
+    #[serde(
+        rename = "sourceId",
+        alias = "source_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub source_id: ::buffa::alloc::string::String,
+    /// Field 8: `source_runtime_id`
+    #[serde(
+        rename = "sourceRuntimeId",
+        alias = "source_runtime_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub source_runtime_id: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for CloudAttackPathVulnerability {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("CloudAttackPathVulnerability")
+            .field("step_urn", &self.step_urn)
+            .field("carrier", &self.carrier)
+            .field("carrier_relation", &self.carrier_relation)
+            .field("vulnerability", &self.vulnerability)
+            .field("vulnerability_attributes_json", &self.vulnerability_attributes_json)
+            .field("affected_attributes_json", &self.affected_attributes_json)
+            .field("source_id", &self.source_id)
+            .field("source_runtime_id", &self.source_runtime_id)
+            .finish()
+    }
+}
+impl CloudAttackPathVulnerability {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/cerebro.graph.v1.CloudAttackPathVulnerability";
+}
+::buffa::impl_default_instance!(CloudAttackPathVulnerability);
+impl ::buffa::MessageName for CloudAttackPathVulnerability {
+    const PACKAGE: &'static str = "cerebro.graph.v1";
+    const NAME: &'static str = "CloudAttackPathVulnerability";
+    const FULL_NAME: &'static str = "cerebro.graph.v1.CloudAttackPathVulnerability";
+    const TYPE_URL: &'static str = "type.googleapis.com/cerebro.graph.v1.CloudAttackPathVulnerability";
+}
+impl ::buffa::Message for CloudAttackPathVulnerability {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// Accumulates in `u64` (which cannot overflow for in-memory
+    /// data) and saturates to `u32` at return, so a message whose
+    /// encoded size exceeds the 2 GiB protobuf limit yields a value
+    /// above [`::buffa::MAX_MESSAGE_BYTES`] that the encode entry
+    /// points reject, never a silently wrapped size.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u64;
+        if !self.step_urn.is_empty() {
+            size += 1u64 + ::buffa::types::string_encoded_len(&self.step_urn) as u64;
+        }
+        if self.carrier.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.carrier.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                    + inner_size as u64;
+        }
+        if !self.carrier_relation.is_empty() {
+            size
+                += 1u64
+                    + ::buffa::types::string_encoded_len(&self.carrier_relation) as u64;
+        }
+        if self.vulnerability.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.vulnerability.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                    + inner_size as u64;
+        }
+        if !self.vulnerability_attributes_json.is_empty() {
+            size
+                += 1u64
+                    + ::buffa::types::string_encoded_len(
+                        &self.vulnerability_attributes_json,
+                    ) as u64;
+        }
+        if !self.affected_attributes_json.is_empty() {
+            size
+                += 1u64
+                    + ::buffa::types::string_encoded_len(&self.affected_attributes_json)
+                        as u64;
+        }
+        if !self.source_id.is_empty() {
+            size += 1u64 + ::buffa::types::string_encoded_len(&self.source_id) as u64;
+        }
+        if !self.source_runtime_id.is_empty() {
+            size
+                += 1u64
+                    + ::buffa::types::string_encoded_len(&self.source_runtime_id) as u64;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u64;
+        ::buffa::saturate_size(size)
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::EncodeSink,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.step_urn.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.step_urn, buf);
+        }
+        if self.carrier.is_set() {
+            ::buffa::types::put_len_delimited_header(
+                2u32,
+                u64::from(__cache.consume_next()),
+                buf,
+            );
+            self.carrier.write_to(__cache, buf);
+        }
+        if !self.carrier_relation.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.carrier_relation, buf);
+        }
+        if self.vulnerability.is_set() {
+            ::buffa::types::put_len_delimited_header(
+                4u32,
+                u64::from(__cache.consume_next()),
+                buf,
+            );
+            self.vulnerability.write_to(__cache, buf);
+        }
+        if !self.vulnerability_attributes_json.is_empty() {
+            ::buffa::types::put_string_field(
+                5u32,
+                &self.vulnerability_attributes_json,
+                buf,
+            );
+        }
+        if !self.affected_attributes_json.is_empty() {
+            ::buffa::types::put_string_field(6u32, &self.affected_attributes_json, buf);
+        }
+        if !self.source_id.is_empty() {
+            ::buffa::types::put_string_field(7u32, &self.source_id, buf);
+        }
+        if !self.source_runtime_id.is_empty() {
+            ::buffa::types::put_string_field(8u32, &self.source_runtime_id, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.step_urn, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.carrier.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.carrier_relation, buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.vulnerability.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    &mut self.vulnerability_attributes_json,
+                    buf,
+                )?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.affected_attributes_json, buf)?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.source_id, buf)?;
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.source_runtime_id, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.step_urn.clear();
+        self.carrier = ::buffa::MessageField::none();
+        self.carrier_relation.clear();
+        self.vulnerability = ::buffa::MessageField::none();
+        self.vulnerability_attributes_json.clear();
+        self.affected_attributes_json.clear();
+        self.source_id.clear();
+        self.source_runtime_id.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for CloudAttackPathVulnerability {
+    const PROTO_FQN: &'static str = "cerebro.graph.v1.CloudAttackPathVulnerability";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for CloudAttackPathVulnerability {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __CLOUD_ATTACK_PATH_VULNERABILITY_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/cerebro.graph.v1.CloudAttackPathVulnerability",
+    to_json: ::buffa::type_registry::any_to_json::<CloudAttackPathVulnerability>,
+    from_json: ::buffa::type_registry::any_from_json::<CloudAttackPathVulnerability>,
     is_wkt: false,
 };
 #[derive(Clone, PartialEq, Default)]
@@ -11665,6 +12041,76 @@ pub struct ListCloudAttackPathsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub expected_graph_revision: u64,
+    /// Field 8: `asset_urn`
+    #[serde(
+        rename = "assetUrn",
+        alias = "asset_urn",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub asset_urn: ::buffa::alloc::string::String,
+    /// Field 9: `principal_urn`
+    #[serde(
+        rename = "principalUrn",
+        alias = "principal_urn",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub principal_urn: ::buffa::alloc::string::String,
+    /// Field 10: `vulnerability_id`
+    #[serde(
+        rename = "vulnerabilityId",
+        alias = "vulnerability_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub vulnerability_id: ::buffa::alloc::string::String,
+    /// Field 11: `package_name`
+    #[serde(
+        rename = "packageName",
+        alias = "package_name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub package_name: ::buffa::alloc::string::String,
+    /// Field 12: `region`
+    #[serde(
+        rename = "region",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub region: ::buffa::alloc::string::String,
+    /// Field 13: `repository`
+    #[serde(
+        rename = "repository",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub repository: ::buffa::alloc::string::String,
+    /// Field 14: `entry_entity_type`
+    #[serde(
+        rename = "entryEntityType",
+        alias = "entry_entity_type",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub entry_entity_type: ::buffa::alloc::string::String,
+    /// Field 15: `vulnerable_only`
+    #[serde(
+        rename = "vulnerableOnly",
+        alias = "vulnerable_only",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub vulnerable_only: bool,
+    /// Field 16: `exploitable_only`
+    #[serde(
+        rename = "exploitableOnly",
+        alias = "exploitable_only",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub exploitable_only: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -11679,6 +12125,15 @@ impl ::core::fmt::Debug for ListCloudAttackPathsRequest {
             .field("limit", &self.limit)
             .field("max_depth", &self.max_depth)
             .field("expected_graph_revision", &self.expected_graph_revision)
+            .field("asset_urn", &self.asset_urn)
+            .field("principal_urn", &self.principal_urn)
+            .field("vulnerability_id", &self.vulnerability_id)
+            .field("package_name", &self.package_name)
+            .field("region", &self.region)
+            .field("repository", &self.repository)
+            .field("entry_entity_type", &self.entry_entity_type)
+            .field("vulnerable_only", &self.vulnerable_only)
+            .field("exploitable_only", &self.exploitable_only)
             .finish()
     }
 }
@@ -11733,6 +12188,38 @@ impl ::buffa::Message for ListCloudAttackPathsRequest {
                     + ::buffa::types::uint64_encoded_len(self.expected_graph_revision)
                         as u64;
         }
+        if !self.asset_urn.is_empty() {
+            size += 1u64 + ::buffa::types::string_encoded_len(&self.asset_urn) as u64;
+        }
+        if !self.principal_urn.is_empty() {
+            size
+                += 1u64 + ::buffa::types::string_encoded_len(&self.principal_urn) as u64;
+        }
+        if !self.vulnerability_id.is_empty() {
+            size
+                += 1u64
+                    + ::buffa::types::string_encoded_len(&self.vulnerability_id) as u64;
+        }
+        if !self.package_name.is_empty() {
+            size += 1u64 + ::buffa::types::string_encoded_len(&self.package_name) as u64;
+        }
+        if !self.region.is_empty() {
+            size += 1u64 + ::buffa::types::string_encoded_len(&self.region) as u64;
+        }
+        if !self.repository.is_empty() {
+            size += 1u64 + ::buffa::types::string_encoded_len(&self.repository) as u64;
+        }
+        if !self.entry_entity_type.is_empty() {
+            size
+                += 1u64
+                    + ::buffa::types::string_encoded_len(&self.entry_entity_type) as u64;
+        }
+        if self.vulnerable_only {
+            size += 1u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
+        }
+        if self.exploitable_only {
+            size += 2u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
     }
@@ -11763,6 +12250,33 @@ impl ::buffa::Message for ListCloudAttackPathsRequest {
         }
         if self.expected_graph_revision != 0u64 {
             ::buffa::types::put_uint64_field(7u32, self.expected_graph_revision, buf);
+        }
+        if !self.asset_urn.is_empty() {
+            ::buffa::types::put_string_field(8u32, &self.asset_urn, buf);
+        }
+        if !self.principal_urn.is_empty() {
+            ::buffa::types::put_string_field(9u32, &self.principal_urn, buf);
+        }
+        if !self.vulnerability_id.is_empty() {
+            ::buffa::types::put_string_field(10u32, &self.vulnerability_id, buf);
+        }
+        if !self.package_name.is_empty() {
+            ::buffa::types::put_string_field(11u32, &self.package_name, buf);
+        }
+        if !self.region.is_empty() {
+            ::buffa::types::put_string_field(12u32, &self.region, buf);
+        }
+        if !self.repository.is_empty() {
+            ::buffa::types::put_string_field(13u32, &self.repository, buf);
+        }
+        if !self.entry_entity_type.is_empty() {
+            ::buffa::types::put_string_field(14u32, &self.entry_entity_type, buf);
+        }
+        if self.vulnerable_only {
+            ::buffa::types::put_bool_field(15u32, self.vulnerable_only, buf);
+        }
+        if self.exploitable_only {
+            ::buffa::types::put_bool_field(16u32, self.exploitable_only, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -11826,6 +12340,69 @@ impl ::buffa::Message for ListCloudAttackPathsRequest {
                 )?;
                 self.expected_graph_revision = ::buffa::types::decode_uint64(buf)?;
             }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.asset_urn, buf)?;
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.principal_urn, buf)?;
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.vulnerability_id, buf)?;
+            }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.package_name, buf)?;
+            }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.region, buf)?;
+            }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.repository, buf)?;
+            }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.entry_entity_type, buf)?;
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.vulnerable_only = ::buffa::types::decode_bool(buf)?;
+            }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.exploitable_only = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -11841,6 +12418,15 @@ impl ::buffa::Message for ListCloudAttackPathsRequest {
         self.limit = 0u32;
         self.max_depth = 0u32;
         self.expected_graph_revision = 0u64;
+        self.asset_urn.clear();
+        self.principal_urn.clear();
+        self.vulnerability_id.clear();
+        self.package_name.clear();
+        self.region.clear();
+        self.repository.clear();
+        self.entry_entity_type.clear();
+        self.vulnerable_only = false;
+        self.exploitable_only = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -41848,6 +42434,11 @@ pub mod __buffa {
             pub permission_account_edge: ::buffa::MessageFieldView<
                 super::super::__buffa::view::CloudAttackPathEdgeView<'a>,
             >,
+            /// Field 15: `vulnerabilities`
+            pub vulnerabilities: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::CloudAttackPathVulnerabilityView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CloudAttackPathView<'a> {
@@ -42172,6 +42763,26 @@ pub mod __buffa {
                                 )?,
                             );
                     }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::CloudAttackPathVulnerabilityView,
+                            >(),
+                        )?;
+                        view.vulnerabilities
+                            .push(
+                                <super::super::__buffa::view::CloudAttackPathVulnerabilityView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -42302,6 +42913,11 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    vulnerabilities: self
+                        .vulnerabilities
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -42419,6 +43035,14 @@ pub mod __buffa {
                         += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
                             + inner_size as u64;
                 }
+                for v in &self.vulnerabilities {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                            + inner_size as u64;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u64;
                 ::buffa::saturate_size(size)
             }
@@ -42527,6 +43151,14 @@ pub mod __buffa {
                     );
                     self.permission_account_edge.write_to(__cache, buf);
                 }
+                for v in &self.vulnerabilities {
+                    ::buffa::types::put_len_delimited_header(
+                        15u32,
+                        u64::from(__cache.consume_next()),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -42632,6 +43264,9 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("permissionAccountEdge", __v)?;
                     }
+                }
+                if !self.vulnerabilities.is_empty() {
+                    __map.serialize_entry("vulnerabilities", &*self.vulnerabilities)?;
                 }
                 __map.end()
             }
@@ -42844,6 +43479,16 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().permission_account_edge
             }
+            /// Field 15: `vulnerabilities`
+            #[must_use]
+            pub fn vulnerabilities(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::CloudAttackPathVulnerabilityView<'_>,
+            > {
+                &self.0.reborrow().vulnerabilities
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<CloudAttackPathView<'static>>>
         for CloudAttackPathOwnedView {
@@ -42868,6 +43513,587 @@ pub mod __buffa {
             type ViewHandle = CloudAttackPathOwnedView;
         }
         impl ::serde::Serialize for CloudAttackPathOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// One vulnerability observed on a workload along a cloud attack path. The
+        /// carrier is the node holding the affected_by edge: the proof-path step itself
+        /// or a container image the step depends on or runs.
+        #[derive(Clone, Debug, Default)]
+        pub struct CloudAttackPathVulnerabilityView<'a> {
+            /// Field 1: `step_urn`
+            pub step_urn: &'a str,
+            /// Field 2: `carrier`
+            pub carrier: ::buffa::MessageFieldView<
+                super::super::__buffa::view::CloudAttackPathNodeView<'a>,
+            >,
+            /// Field 3: `carrier_relation`
+            pub carrier_relation: &'a str,
+            /// Field 4: `vulnerability`
+            pub vulnerability: ::buffa::MessageFieldView<
+                super::super::__buffa::view::CloudAttackPathNodeView<'a>,
+            >,
+            /// Field 5: `vulnerability_attributes_json`
+            pub vulnerability_attributes_json: &'a str,
+            /// Field 6: `affected_attributes_json`
+            pub affected_attributes_json: &'a str,
+            /// Field 7: `source_id`
+            pub source_id: &'a str,
+            /// Field 8: `source_runtime_id`
+            pub source_runtime_id: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for CloudAttackPathVulnerabilityView<'a> {
+            type Owned = super::super::CloudAttackPathVulnerability;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            #[inline]
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.step_urn = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.carrier.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.carrier = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::CloudAttackPathNodeView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.carrier_relation = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.vulnerability.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.vulnerability = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::CloudAttackPathNodeView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.vulnerability_attributes_json = ::buffa::types::borrow_str(
+                            &mut cur,
+                        )?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.affected_attributes_json = ::buffa::types::borrow_str(
+                            &mut cur,
+                        )?;
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.source_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.source_runtime_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::CloudAttackPathVulnerability,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::CloudAttackPathVulnerability,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::CloudAttackPathVulnerability {
+                    step_urn: self.step_urn.to_string(),
+                    carrier: match self.carrier.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::CloudAttackPathNode,
+                                ::buffa::Inline<super::super::CloudAttackPathNode>,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    carrier_relation: self.carrier_relation.to_string(),
+                    vulnerability: match self.vulnerability.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::CloudAttackPathNode,
+                                ::buffa::Inline<super::super::CloudAttackPathNode>,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    vulnerability_attributes_json: self
+                        .vulnerability_attributes_json
+                        .to_string(),
+                    affected_attributes_json: self.affected_attributes_json.to_string(),
+                    source_id: self.source_id.to_string(),
+                    source_runtime_id: self.source_runtime_id.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for CloudAttackPathVulnerabilityView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u64;
+                if !self.step_urn.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.step_urn) as u64;
+                }
+                if self.carrier.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.carrier.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                            + inner_size as u64;
+                }
+                if !self.carrier_relation.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.carrier_relation)
+                                as u64;
+                }
+                if self.vulnerability.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.vulnerability.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                            + inner_size as u64;
+                }
+                if !self.vulnerability_attributes_json.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(
+                                &self.vulnerability_attributes_json,
+                            ) as u64;
+                }
+                if !self.affected_attributes_json.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(
+                                &self.affected_attributes_json,
+                            ) as u64;
+                }
+                if !self.source_id.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.source_id) as u64;
+                }
+                if !self.source_runtime_id.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.source_runtime_id)
+                                as u64;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u64;
+                ::buffa::saturate_size(size)
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::EncodeSink,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.step_urn.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.step_urn, buf);
+                }
+                if self.carrier.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        u64::from(__cache.consume_next()),
+                        buf,
+                    );
+                    self.carrier.write_to(__cache, buf);
+                }
+                if !self.carrier_relation.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.carrier_relation, buf);
+                }
+                if self.vulnerability.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        u64::from(__cache.consume_next()),
+                        buf,
+                    );
+                    self.vulnerability.write_to(__cache, buf);
+                }
+                if !self.vulnerability_attributes_json.is_empty() {
+                    ::buffa::types::put_string_field(
+                        5u32,
+                        &self.vulnerability_attributes_json,
+                        buf,
+                    );
+                }
+                if !self.affected_attributes_json.is_empty() {
+                    ::buffa::types::put_string_field(
+                        6u32,
+                        &self.affected_attributes_json,
+                        buf,
+                    );
+                }
+                if !self.source_id.is_empty() {
+                    ::buffa::types::put_string_field(7u32, &self.source_id, buf);
+                }
+                if !self.source_runtime_id.is_empty() {
+                    ::buffa::types::put_string_field(8u32, &self.source_runtime_id, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for CloudAttackPathVulnerabilityView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.step_urn) {
+                    __map.serialize_entry("stepUrn", self.step_urn)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.carrier.as_option() {
+                        __map.serialize_entry("carrier", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.carrier_relation) {
+                    __map.serialize_entry("carrierRelation", self.carrier_relation)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .vulnerability
+                        .as_option()
+                    {
+                        __map.serialize_entry("vulnerability", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.vulnerability_attributes_json,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "vulnerabilityAttributesJson",
+                            self.vulnerability_attributes_json,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.affected_attributes_json,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "affectedAttributesJson",
+                            self.affected_attributes_json,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.source_id) {
+                    __map.serialize_entry("sourceId", self.source_id)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.source_runtime_id,
+                ) {
+                    __map.serialize_entry("sourceRuntimeId", self.source_runtime_id)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for CloudAttackPathVulnerabilityView<'a> {
+            const PACKAGE: &'static str = "cerebro.graph.v1";
+            const NAME: &'static str = "CloudAttackPathVulnerability";
+            const FULL_NAME: &'static str = "cerebro.graph.v1.CloudAttackPathVulnerability";
+            const TYPE_URL: &'static str = "type.googleapis.com/cerebro.graph.v1.CloudAttackPathVulnerability";
+        }
+        ::buffa::impl_default_view_instance!(CloudAttackPathVulnerabilityView);
+        ::buffa::impl_view_reborrow!(CloudAttackPathVulnerabilityView);
+        /** Self-contained, `'static` owned view of a `CloudAttackPathVulnerability` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`CloudAttackPathVulnerabilityView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`CloudAttackPathVulnerabilityView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct CloudAttackPathVulnerabilityOwnedView(
+            ::buffa::OwnedView<CloudAttackPathVulnerabilityView<'static>>,
+        );
+        impl CloudAttackPathVulnerabilityOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    CloudAttackPathVulnerabilityOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    CloudAttackPathVulnerabilityOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError::MessageTooLarge`] if the
+            /// message's encoded size exceeds the 2 GiB protobuf limit, or
+            /// another [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::CloudAttackPathVulnerability,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    CloudAttackPathVulnerabilityOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`CloudAttackPathVulnerabilityView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &CloudAttackPathVulnerabilityView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// Infallible: this type's constructors wire-decode their
+            /// buffer, and a view produced by wire decoding always
+            /// converts. Delegates to [`::buffa::OwnedView::to_owned_message`],
+            /// whose contract also governs handles converted from a raw
+            /// [`::buffa::OwnedView`].
+            #[must_use]
+            pub fn to_owned_message(
+                &self,
+            ) -> super::super::CloudAttackPathVulnerability {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Field 1: `step_urn`
+            #[must_use]
+            pub fn step_urn(&self) -> &'_ str {
+                self.0.reborrow().step_urn
+            }
+            /// Field 2: `carrier`
+            #[must_use]
+            pub fn carrier(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::CloudAttackPathNodeView<'_>,
+            > {
+                &self.0.reborrow().carrier
+            }
+            /// Field 3: `carrier_relation`
+            #[must_use]
+            pub fn carrier_relation(&self) -> &'_ str {
+                self.0.reborrow().carrier_relation
+            }
+            /// Field 4: `vulnerability`
+            #[must_use]
+            pub fn vulnerability(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::CloudAttackPathNodeView<'_>,
+            > {
+                &self.0.reborrow().vulnerability
+            }
+            /// Field 5: `vulnerability_attributes_json`
+            #[must_use]
+            pub fn vulnerability_attributes_json(&self) -> &'_ str {
+                self.0.reborrow().vulnerability_attributes_json
+            }
+            /// Field 6: `affected_attributes_json`
+            #[must_use]
+            pub fn affected_attributes_json(&self) -> &'_ str {
+                self.0.reborrow().affected_attributes_json
+            }
+            /// Field 7: `source_id`
+            #[must_use]
+            pub fn source_id(&self) -> &'_ str {
+                self.0.reborrow().source_id
+            }
+            /// Field 8: `source_runtime_id`
+            #[must_use]
+            pub fn source_runtime_id(&self) -> &'_ str {
+                self.0.reborrow().source_runtime_id
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<CloudAttackPathVulnerabilityView<'static>>,
+        > for CloudAttackPathVulnerabilityOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<CloudAttackPathVulnerabilityView<'static>>,
+            ) -> Self {
+                CloudAttackPathVulnerabilityOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<CloudAttackPathVulnerabilityOwnedView>
+        for ::buffa::OwnedView<CloudAttackPathVulnerabilityView<'static>> {
+            fn from(wrapper: CloudAttackPathVulnerabilityOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<CloudAttackPathVulnerabilityView<'static>>,
+        > for CloudAttackPathVulnerabilityOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<CloudAttackPathVulnerabilityView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::CloudAttackPathVulnerability {
+            type View<'a> = CloudAttackPathVulnerabilityView<'a>;
+            type ViewHandle = CloudAttackPathVulnerabilityOwnedView;
+        }
+        impl ::serde::Serialize for CloudAttackPathVulnerabilityOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -43268,6 +44494,24 @@ pub mod __buffa {
             pub max_depth: u32,
             /// Field 7: `expected_graph_revision`
             pub expected_graph_revision: u64,
+            /// Field 8: `asset_urn`
+            pub asset_urn: &'a str,
+            /// Field 9: `principal_urn`
+            pub principal_urn: &'a str,
+            /// Field 10: `vulnerability_id`
+            pub vulnerability_id: &'a str,
+            /// Field 11: `package_name`
+            pub package_name: &'a str,
+            /// Field 12: `region`
+            pub region: &'a str,
+            /// Field 13: `repository`
+            pub repository: &'a str,
+            /// Field 14: `entry_entity_type`
+            pub entry_entity_type: &'a str,
+            /// Field 15: `vulnerable_only`
+            pub vulnerable_only: bool,
+            /// Field 16: `exploitable_only`
+            pub exploitable_only: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ListCloudAttackPathsRequestView<'a> {
@@ -43355,6 +44599,69 @@ pub mod __buffa {
                             &mut cur,
                         )?;
                     }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.asset_urn = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.principal_urn = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.vulnerability_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.package_name = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.region = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.repository = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.entry_entity_type = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.vulnerable_only = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.exploitable_only = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -43391,6 +44698,15 @@ pub mod __buffa {
                     limit: self.limit,
                     max_depth: self.max_depth,
                     expected_graph_revision: self.expected_graph_revision,
+                    asset_urn: self.asset_urn.to_string(),
+                    principal_urn: self.principal_urn.to_string(),
+                    vulnerability_id: self.vulnerability_id.to_string(),
+                    package_name: self.package_name.to_string(),
+                    region: self.region.to_string(),
+                    repository: self.repository.to_string(),
+                    entry_entity_type: self.entry_entity_type.to_string(),
+                    vulnerable_only: self.vulnerable_only,
+                    exploitable_only: self.exploitable_only,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -43440,6 +44756,52 @@ pub mod __buffa {
                                 self.expected_graph_revision,
                             ) as u64;
                 }
+                if !self.asset_urn.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.asset_urn) as u64;
+                }
+                if !self.principal_urn.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.principal_urn)
+                                as u64;
+                }
+                if !self.vulnerability_id.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.vulnerability_id)
+                                as u64;
+                }
+                if !self.package_name.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.package_name)
+                                as u64;
+                }
+                if !self.region.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.region) as u64;
+                }
+                if !self.repository.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.repository)
+                                as u64;
+                }
+                if !self.entry_entity_type.is_empty() {
+                    size
+                        += 1u64
+                            + ::buffa::types::string_encoded_len(&self.entry_entity_type)
+                                as u64;
+                }
+                if self.vulnerable_only {
+                    size += 1u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
+                }
+                if self.exploitable_only {
+                    size += 2u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u64;
                 ::buffa::saturate_size(size)
             }
@@ -43479,6 +44841,37 @@ pub mod __buffa {
                         self.expected_graph_revision,
                         buf,
                     );
+                }
+                if !self.asset_urn.is_empty() {
+                    ::buffa::types::put_string_field(8u32, &self.asset_urn, buf);
+                }
+                if !self.principal_urn.is_empty() {
+                    ::buffa::types::put_string_field(9u32, &self.principal_urn, buf);
+                }
+                if !self.vulnerability_id.is_empty() {
+                    ::buffa::types::put_string_field(10u32, &self.vulnerability_id, buf);
+                }
+                if !self.package_name.is_empty() {
+                    ::buffa::types::put_string_field(11u32, &self.package_name, buf);
+                }
+                if !self.region.is_empty() {
+                    ::buffa::types::put_string_field(12u32, &self.region, buf);
+                }
+                if !self.repository.is_empty() {
+                    ::buffa::types::put_string_field(13u32, &self.repository, buf);
+                }
+                if !self.entry_entity_type.is_empty() {
+                    ::buffa::types::put_string_field(
+                        14u32,
+                        &self.entry_entity_type,
+                        buf,
+                    );
+                }
+                if self.vulnerable_only {
+                    ::buffa::types::put_bool_field(15u32, self.vulnerable_only, buf);
+                }
+                if self.exploitable_only {
+                    ::buffa::types::put_bool_field(16u32, self.exploitable_only, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -43541,6 +44934,35 @@ pub mod __buffa {
                                 &self.expected_graph_revision,
                             ),
                         )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.asset_urn) {
+                    __map.serialize_entry("assetUrn", self.asset_urn)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.principal_urn) {
+                    __map.serialize_entry("principalUrn", self.principal_urn)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.vulnerability_id) {
+                    __map.serialize_entry("vulnerabilityId", self.vulnerability_id)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.package_name) {
+                    __map.serialize_entry("packageName", self.package_name)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.region) {
+                    __map.serialize_entry("region", self.region)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.repository) {
+                    __map.serialize_entry("repository", self.repository)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.entry_entity_type,
+                ) {
+                    __map.serialize_entry("entryEntityType", self.entry_entity_type)?;
+                }
+                if self.vulnerable_only {
+                    __map.serialize_entry("vulnerableOnly", &self.vulnerable_only)?;
+                }
+                if self.exploitable_only {
+                    __map.serialize_entry("exploitableOnly", &self.exploitable_only)?;
                 }
                 __map.end()
             }
@@ -43675,6 +45097,51 @@ pub mod __buffa {
             #[must_use]
             pub fn expected_graph_revision(&self) -> u64 {
                 self.0.reborrow().expected_graph_revision
+            }
+            /// Field 8: `asset_urn`
+            #[must_use]
+            pub fn asset_urn(&self) -> &'_ str {
+                self.0.reborrow().asset_urn
+            }
+            /// Field 9: `principal_urn`
+            #[must_use]
+            pub fn principal_urn(&self) -> &'_ str {
+                self.0.reborrow().principal_urn
+            }
+            /// Field 10: `vulnerability_id`
+            #[must_use]
+            pub fn vulnerability_id(&self) -> &'_ str {
+                self.0.reborrow().vulnerability_id
+            }
+            /// Field 11: `package_name`
+            #[must_use]
+            pub fn package_name(&self) -> &'_ str {
+                self.0.reborrow().package_name
+            }
+            /// Field 12: `region`
+            #[must_use]
+            pub fn region(&self) -> &'_ str {
+                self.0.reborrow().region
+            }
+            /// Field 13: `repository`
+            #[must_use]
+            pub fn repository(&self) -> &'_ str {
+                self.0.reborrow().repository
+            }
+            /// Field 14: `entry_entity_type`
+            #[must_use]
+            pub fn entry_entity_type(&self) -> &'_ str {
+                self.0.reborrow().entry_entity_type
+            }
+            /// Field 15: `vulnerable_only`
+            #[must_use]
+            pub fn vulnerable_only(&self) -> bool {
+                self.0.reborrow().vulnerable_only
+            }
+            /// Field 16: `exploitable_only`
+            #[must_use]
+            pub fn exploitable_only(&self) -> bool {
+                self.0.reborrow().exploitable_only
             }
         }
         impl ::core::convert::From<
@@ -62556,6 +64023,7 @@ pub mod __buffa {
         reg.register_json_any(super::__CLOUD_ATTACK_PATH_EDGE_JSON_ANY);
         reg.register_json_any(super::__CLOUD_ATTACK_PATH_OWNERSHIP_JSON_ANY);
         reg.register_json_any(super::__CLOUD_ATTACK_PATH_JSON_ANY);
+        reg.register_json_any(super::__CLOUD_ATTACK_PATH_VULNERABILITY_JSON_ANY);
         reg.register_json_any(super::__CLOUD_ATTACK_PATH_COUNTS_JSON_ANY);
         reg.register_json_any(super::__LIST_CLOUD_ATTACK_PATHS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_CLOUD_ATTACK_PATHS_RESPONSE_JSON_ANY);
@@ -62794,6 +64262,10 @@ pub use self::__buffa::view::CloudAttackPathOwnershipOwnedView;
 pub use self::__buffa::view::CloudAttackPathView;
 #[doc(inline)]
 pub use self::__buffa::view::CloudAttackPathOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::CloudAttackPathVulnerabilityView;
+#[doc(inline)]
+pub use self::__buffa::view::CloudAttackPathVulnerabilityOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::CloudAttackPathCountsView;
 #[doc(inline)]
