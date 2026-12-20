@@ -85,6 +85,31 @@ describe("inventory groups", () => {
     expect(inventoryGroupForEntityType("")).toBeUndefined();
   });
 
+  it("classifies every entity type in the service group tests the same way", () => {
+    const goTestSource = readFileSync(join(process.cwd(), "../../internal/graphquery/inventory_groups_test.go"), "utf8");
+    const constants = Object.fromEntries(
+      [...goSource.matchAll(/(InventoryGroup\w+)\s*=\s*"([a-z]+)"/g)].map((entry) => [entry[1], entry[2]]),
+    );
+    const grouped = [
+      // Slice cases: {"type", InventoryGroupX} and {"type", InventoryGroupX, InventoryGroupY}.
+      ...[...goTestSource.matchAll(/\{"([^"]*)",\s*(InventoryGroup\w+)/g)].map((entry) => [entry[1], entry[2]]),
+      // Map cases: "type": InventoryGroupX,
+      ...[...goTestSource.matchAll(/"([^"]*)":\s*(InventoryGroup\w+),/g)].map((entry) => [entry[1], entry[2]]),
+    ];
+    const ungroupedBody = /func TestInventoryGroupLeavesUnmatchedTypesUngrouped[\s\S]*?\[\]string\{([^}]*)\}/.exec(goTestSource)?.[1] ?? "";
+    const ungrouped = [...ungroupedBody.matchAll(/"([^"]*)"/g)].map((entry) => entry[1]);
+
+    expect(grouped.length).toBeGreaterThan(30);
+    expect(ungrouped.length).toBeGreaterThan(5);
+    for (const [entityType, constant] of grouped) {
+      expect(constants[constant], constant).toBeDefined();
+      expect(inventoryGroupForEntityType(entityType), entityType).toBe(constants[constant]);
+    }
+    for (const entityType of ungrouped) {
+      expect(inventoryGroupForEntityType(entityType), JSON.stringify(entityType)).toBeUndefined();
+    }
+  });
+
   it("resolves known ids and rejects unknown ones", () => {
     expect(inventoryGroupFor("iam")?.label).toBe("IAM");
     expect(inventoryGroupFor("compute-instances")).toBeUndefined();

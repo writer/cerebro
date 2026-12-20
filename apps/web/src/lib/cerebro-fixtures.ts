@@ -2,6 +2,7 @@ import type {
   GRCControlArchetype,
   GRCEvidence,
   GRCEvidencePacketsResponse,
+  GRCInventoryAsset,
   GRCQuestionnaireEvidenceAnswer,
   GRCQuestionnaireRun,
   GRCVendor,
@@ -2236,6 +2237,160 @@ const trendsFixture = () => ({
 
 const assetSurface = (asset: (typeof assets)[number]) => asset.surface ?? "asset";
 
+type FixtureCanonicalFields = Pick<GRCInventoryAsset, "provider" | "account" | "region" | "service" | "resource_type" | "native_id" | "environment" | "provenance" | "vulnerabilities">;
+
+// Synthetic canonical fields and vulnerability summaries for fixture mode; the
+// live service derives these from source attributes and graph relations.
+const fixtureInventoryCanonical: Record<string, FixtureCanonicalFields> = {
+  [apiURN]: {
+    provider: "aws",
+    account: "demo-account",
+    region: "us-east-1",
+    service: "ecs",
+    resource_type: "ecs.service",
+    native_id: "payments-api",
+    environment: "production",
+    provenance: { class: "gitops", tool: "terraform", repository: "demo-org/infrastructure", evidence: ["tag:managed-by"] },
+    vulnerabilities: { count: 2, high: 1, medium: 1, max_severity: "high", known_exploited: 1, top_cves: ["CVE-2099-0001", "CVE-2099-0002"], packages: ["demo-http"], package_count: 3 },
+  },
+  [bucketURN]: {
+    provider: "aws",
+    account: "demo-account",
+    region: "us-east-1",
+    service: "s3",
+    resource_type: "s3.bucket",
+    native_id: "audit-bucket",
+    environment: "production",
+    provenance: { class: "manual", actor: "console-user", evidence: ["created_by"] },
+    vulnerabilities: { count: 0 },
+  },
+  [repoURN]: {
+    provider: "github",
+    account: "demo-org",
+    service: "github",
+    resource_type: "repository",
+    native_id: "demo-org/public-demo",
+    provenance: { class: "unknown" },
+    vulnerabilities: { count: 1, critical: 1, max_severity: "critical", top_cves: ["CVE-2099-0003"], packages: ["demo-yaml"], package_count: 12 },
+  },
+  [deviceURN]: {
+    provider: "sentinelone",
+    service: "sentinelone",
+    resource_type: "agent",
+    native_id: "agent-1",
+    provenance: { class: "unknown" },
+    vulnerabilities: { count: 1, medium: 1, max_severity: "medium", top_cves: ["CVE-2099-0002"], packages: ["demo-http"], package_count: 1 },
+  },
+};
+
+const fixtureInventoryPackages = [
+  { urn: `urn:cerebro:${tenantID}:package:npm:demo-http`, name: "demo-http", ecosystem: "npm", purl: "pkg:npm/demo-http@1.2.3", version: "1.2.3", canonical: true, assets: [apiURN, deviceURN] },
+  { urn: `urn:cerebro:${tenantID}:package:pypi:demo-yaml`, name: "demo-yaml", ecosystem: "pypi", purl: "pkg:pypi/demo-yaml@5.0.0", version: "5.0.0", canonical: true, assets: [repoURN] },
+];
+
+const fixtureInventoryAsset = (asset: (typeof assets)[number]) => ({
+  ...asset,
+  provider: asset.source_id?.toLowerCase(),
+  resource_type: asset.entity_type,
+  provenance: { class: "unknown" },
+  vulnerabilities: { count: 0 },
+  ...fixtureInventoryCanonical[asset.urn],
+} as (typeof assets)[number] & FixtureCanonicalFields);
+
+const fixtureSeverityRank = (severity?: string) => ({ critical: 4, high: 3, medium: 2, low: 1 } as Record<string, number>)[(severity ?? "").toLowerCase()] ?? 0;
+
+const fixtureCSVMatch = (filter: string | null | undefined, value?: string) => {
+  const values = (filter ?? "").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
+  return values.length === 0 || values.includes((value ?? "").trim().toLowerCase());
+};
+
+const fixturePackageAssetURNs = (params?: URLSearchParams) => {
+  const name = params?.get("package")?.trim().toLowerCase() || params?.get("name")?.trim().toLowerCase();
+  const purl = params?.get("purl")?.trim().toLowerCase();
+  if (!name && !purl) return null;
+  const matches = fixtureInventoryPackages.filter((item) => (purl ? item.purl.toLowerCase() === purl || item.purl.toLowerCase().split("@")[0] === purl : item.name.toLowerCase() === name));
+  return { matches, urns: new Set(matches.flatMap((item) => item.assets)) };
+};
+
+const fixtureInventoryWantsVulnerabilities = (params?: URLSearchParams) =>
+  (params?.get("include") ?? "").split(",").some((value) => value.trim().toLowerCase() === "vulnerabilities")
+  || Boolean(params?.get("vulnerable") || params?.get("min_severity") || params?.get("cve"));
+
+const fixtureInventoryCanonicalMatch = (asset: ReturnType<typeof fixtureInventoryAsset>, params?: URLSearchParams) => {
+  if (!fixtureCSVMatch(params?.get("provider"), asset.provider)) return false;
+  if (!fixtureCSVMatch(params?.get("account"), asset.account)) return false;
+  if (!fixtureCSVMatch(params?.get("region"), asset.region)) return false;
+  if (!fixtureCSVMatch(params?.get("service"), asset.service)) return false;
+  if (!fixtureCSVMatch(params?.get("resource_type"), asset.resource_type)) return false;
+  if (!fixtureCSVMatch(params?.get("environment"), asset.environment)) return false;
+  if (!fixtureCSVMatch(params?.get("provenance"), asset.provenance?.class)) return false;
+  const summary = asset.vulnerabilities;
+  const vulnerable = params?.get("vulnerable")?.trim().toLowerCase();
+  if (vulnerable && (summary?.count ?? 0) > 0 !== ["true", "1", "yes"].includes(vulnerable)) return false;
+  const minSeverity = params?.get("min_severity")?.trim();
+  if (minSeverity && ((summary?.count ?? 0) === 0 || fixtureSeverityRank(summary?.max_severity) < fixtureSeverityRank(minSeverity))) return false;
+  const cve = params?.get("cve")?.trim().toLowerCase();
+  if (cve && !summary?.top_cves?.some((item) => item.toLowerCase() === cve)) return false;
+  const packages = fixturePackageAssetURNs(params);
+  if (packages && !packages.urns.has(asset.urn)) return false;
+  return true;
+};
+
+const fixtureInventoryAssets = (params?: URLSearchParams) => {
+  const wantsVulnerabilities = fixtureInventoryWantsVulnerabilities(params);
+  return filterAssets(params, (asset) => fixtureInventoryCanonicalMatch(fixtureInventoryAsset(asset), params))
+    .map((asset) => {
+      const canonical = fixtureInventoryAsset(asset);
+      if (wantsVulnerabilities) return canonical;
+      return { ...canonical, vulnerabilities: undefined };
+    });
+};
+
+const fixtureFacetValues = (values: string[]) => {
+  const counts = new Map<string, number>();
+  for (const value of values) {
+    const key = value.trim().toLowerCase() || "unknown";
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([value, count]) => ({ value, count })).sort((left, right) => right.count - left.count || left.value.localeCompare(right.value));
+};
+
+const inventoryFacetsFixture = (params?: URLSearchParams) => {
+  const items = filterAssets(params, (asset) => fixtureInventoryCanonicalMatch(fixtureInventoryAsset(asset), params), false).map(fixtureInventoryAsset);
+  return {
+    total: items.length,
+    scanned: items.length,
+    truncated: false,
+    facets: {
+      provider: fixtureFacetValues(items.map((asset) => asset.provider ?? "")),
+      account: fixtureFacetValues(items.map((asset) => asset.account ?? "")),
+      region: fixtureFacetValues(items.map((asset) => asset.region ?? "")),
+      service: fixtureFacetValues(items.map((asset) => asset.service ?? "")),
+      resource_type: fixtureFacetValues(items.map((asset) => asset.resource_type ?? "")),
+      environment: fixtureFacetValues(items.map((asset) => asset.environment ?? "")),
+      provenance: fixtureFacetValues(items.map((asset) => asset.provenance?.class ?? "unknown")),
+      vulnerable: fixtureFacetValues(items.map((asset) => ((asset.vulnerabilities?.count ?? 0) > 0 ? "true" : "false"))),
+      severity: fixtureFacetValues(items.filter((asset) => (asset.vulnerabilities?.count ?? 0) > 0).map((asset) => asset.vulnerabilities?.max_severity ?? "")),
+    },
+    generated_at: generatedAt,
+  };
+};
+
+const inventoryPackagesFixture = (params?: URLSearchParams) => {
+  const packages = fixturePackageAssetURNs(params);
+  if (!packages) return null;
+  const resources = packages.matches.flatMap((item) => item.assets.flatMap((urn) => {
+    const asset = assets.find((candidate) => candidate.urn === urn);
+    return asset ? [{ asset: fixtureInventoryAsset(asset), package_urn: item.urn, version: item.version }] : [];
+  }));
+  return {
+    packages: packages.matches.map((item) => ({ urn: item.urn, name: item.name, ecosystem: item.ecosystem, purl: item.purl, version: item.version, canonical: item.canonical })),
+    resources: resources.sort((left, right) => left.asset.urn.localeCompare(right.asset.urn)),
+    truncated: false,
+    generated_at: generatedAt,
+  };
+};
+
 const ownerTrackableAssetCount = (items: typeof assets) => items.filter((asset) => assetSurface(asset) === "asset").length;
 
 const unassignedAssetCount = (items: typeof assets) => items.filter((asset) => assetSurface(asset) === "asset" && asset.accountability?.state === "required_missing").length;
@@ -2310,14 +2465,14 @@ const filterFindings = (params?: URLSearchParams) => {
   }), params);
 };
 
-const filterAssets = (params?: URLSearchParams) => {
+const filterAssets = (params?: URLSearchParams, matches?: (asset: (typeof assets)[number]) => boolean, limited = true) => {
   const sourceID = params?.get("source_id")?.trim().toLowerCase();
   const categoryID = params?.get("category_id")?.trim().toLowerCase();
   const entityType = params?.get("entity_type")?.trim().toLowerCase();
   const surface = params?.get("surface")?.trim().toLowerCase() || "all";
   const query = params?.get("q")?.trim().toLowerCase();
   const scopeState = params?.get("scope_state")?.trim().toLowerCase();
-  return limitList(assets.filter((asset) => {
+  const filtered = assets.filter((asset) => {
     if (sourceID && asset.source_id?.toLowerCase() !== sourceID) return false;
     if (entityType && asset.entity_type.toLowerCase() !== entityType) return false;
     if (categoryID
@@ -2328,8 +2483,9 @@ const filterAssets = (params?: URLSearchParams) => {
     if (scopeState && asset.scope_state?.toLowerCase() !== scopeState) return false;
     // The catalog matches the URN, the label and every attribute value, so mirror that here.
     if (query && ![asset.label, asset.urn, asset.entity_type, asset.source_id, ...Object.values(asset.attributes ?? {})].some((value) => contains(value, query))) return false;
-    return true;
-  }), params);
+    return !matches || matches(asset);
+  });
+  return limited ? limitList(filtered, params) : filtered;
 };
 
 const filterVendors = (params?: URLSearchParams) => {
@@ -5426,8 +5582,17 @@ export const cerebroFixtureResponseFor = ({
   }
 
   if (normalizedPath === "grc/inventory/assets") {
-    const filteredAssets = filterAssets(searchParams);
+    const filteredAssets = fixtureInventoryAssets(searchParams);
     return jsonFixture({ assets: filteredAssets, summary: inventorySummary(filteredAssets), generated_at: generatedAt });
+  }
+
+  if (normalizedPath === "grc/inventory/facets") {
+    return jsonFixture(inventoryFacetsFixture(searchParams));
+  }
+
+  if (normalizedPath === "grc/inventory/packages") {
+    const lookup = inventoryPackagesFixture(searchParams);
+    return lookup ? jsonFixture(lookup) : jsonFixture({ error: "purl or name is required" }, 400);
   }
 
   if (normalizedPath === "grc/inventory/assets/detail") {

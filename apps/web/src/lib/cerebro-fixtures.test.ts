@@ -707,6 +707,64 @@ describe("cerebro fixture proxy responses", () => {
     expect(search({ q: "priya.shah@example.com" }).map((asset) => asset.label)).toEqual(["Priya's MacBook Pro"]);
   });
 
+  it("filters inventory by canonical fields, vulnerabilities, and packages", () => {
+    withFixtureMode();
+    const search = (params: Record<string, string>) => parseFixture(cerebroFixtureResponseFor({
+      method: "GET",
+      path: "grc/inventory/assets",
+      searchParams: new URLSearchParams({ surface: "asset", ...params }),
+    })!).assets as Array<{ label: string; provider?: string; vulnerabilities?: { count: number } }>;
+    const labels = (params: Record<string, string>) => search(params).map((asset) => asset.label).sort();
+
+    expect(search({}).every((asset) => asset.vulnerabilities === undefined)).toBe(true);
+    expect(search({ include: "vulnerabilities" }).every((asset) => asset.vulnerabilities !== undefined)).toBe(true);
+    expect(labels({ provider: "AWS" })).toEqual(["audit-bucket", "payments-api"]);
+    expect(labels({ provider: "aws", resource_type: "s3.bucket" })).toEqual(["audit-bucket"]);
+    expect(labels({ provenance: "gitops" })).toEqual(["payments-api"]);
+    expect(labels({ vulnerable: "true" })).toEqual(["LAPTOP-4821", "payments-api", "public-demo"]);
+    expect(labels({ min_severity: "high" })).toEqual(["payments-api", "public-demo"]);
+    expect(labels({ cve: "cve-2099-0002" })).toEqual(["LAPTOP-4821", "payments-api"]);
+    expect(labels({ package: "demo-http" })).toEqual(["LAPTOP-4821", "payments-api"]);
+    expect(labels({ purl: "pkg:pypi/demo-yaml@5.0.0" })).toEqual(["public-demo"]);
+  });
+
+  it("returns inventory facets over the same population as the list", () => {
+    withFixtureMode();
+    const facets = (params: Record<string, string>) => parseFixture(cerebroFixtureResponseFor({
+      method: "GET",
+      path: "grc/inventory/facets",
+      searchParams: new URLSearchParams(params),
+    })!) as { total: number; facets: Record<string, Array<{ value: string; count: number }>> };
+
+    const assetFacets = facets({ surface: "asset" });
+    const allFacets = facets({});
+    expect(allFacets.total).toBeGreaterThan(assetFacets.total);
+    for (const response of [assetFacets, allFacets]) {
+      for (const name of ["provider", "provenance", "vulnerable"]) {
+        expect(response.facets[name].reduce((sum, item) => sum + item.count, 0), name).toBe(response.total);
+      }
+    }
+    expect(facets({ surface: "asset", vulnerable: "true" }).facets.severity).toEqual([
+      { value: "critical", count: 1 },
+      { value: "high", count: 1 },
+      { value: "medium", count: 1 },
+    ]);
+  });
+
+  it("looks up inventory packages by name or purl", () => {
+    withFixtureMode();
+    const lookup = (params: Record<string, string>) => cerebroFixtureResponseFor({
+      method: "GET",
+      path: "grc/inventory/packages",
+      searchParams: new URLSearchParams(params),
+    })!;
+
+    const byName = parseFixture(lookup({ name: "demo-http" })) as { packages: Array<{ name: string }>; resources: Array<{ asset: { label: string } }> };
+    expect(byName.packages.map((item) => item.name)).toEqual(["demo-http"]);
+    expect(byName.resources.map((item) => item.asset.label).sort()).toEqual(["LAPTOP-4821", "payments-api"]);
+    expect(lookup({})?.status).toBe(400);
+  });
+
   it("simulates attack graph changes through the risk-delta report", () => {
     withFixtureMode();
     const simulate = (parameters: Record<string, string>) => cerebroFixtureResponseFor({
