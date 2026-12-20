@@ -593,6 +593,8 @@ var exactRouteLabels = map[string]struct{}{
 	"/grc/inventory/categories":                                           {},
 	"/grc/inventory/assets":                                               {},
 	"/grc/inventory/assets/detail":                                        {},
+	"/grc/inventory/facets":                                               {},
+	"/grc/inventory/packages":                                             {},
 	"/grc/vendor-risk/vendors":                                            {},
 	"/grc/vendor-risk/vendors/detail":                                     {},
 	"/grc/vendors":                                                        {},

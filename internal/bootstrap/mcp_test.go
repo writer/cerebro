@@ -319,6 +319,12 @@ func TestMCPInitializeAndToolsList(t *testing.T) {
 		"cerebro.investigation.context",
 		"cerebro.findings.action.propose",
 		"cerebro.source_runtimes.refresh.propose",
+		"cerebro.inventory.categories",
+		"cerebro.inventory.list",
+		"cerebro.inventory.facets",
+		"cerebro.inventory.get",
+		"cerebro.inventory.vulnerable",
+		"cerebro.inventory.packages",
 	} {
 		if !names[want] {
 			t.Fatalf("tools/list missing %s in %#v", want, names)
@@ -636,6 +642,12 @@ var mcpToolDomainSurfaceContracts = map[string]mcpToolDomainSurfaceContract{
 	"cerebro.vulnerabilities.list":            {Markers: []string{"GET /vulnerabilities"}},
 	"cerebro.vulnerabilities.summary":         {Markers: []string{"GET /vulnerabilities/summary"}},
 	"cerebro.vulnerabilities.ingest":          {Markers: []string{"POST /vulnerabilities/profiles/{profileID}/ingest"}},
+	"cerebro.inventory.categories":            {Markers: []string{"GET /grc/inventory/categories"}},
+	"cerebro.inventory.list":                  {Markers: []string{"GET /grc/inventory/assets"}},
+	"cerebro.inventory.facets":                {Markers: []string{"GET /grc/inventory/facets"}},
+	"cerebro.inventory.get":                   {Markers: []string{"GET /grc/inventory/assets/detail"}},
+	"cerebro.inventory.vulnerable":            {Markers: []string{"GET /grc/inventory/assets"}},
+	"cerebro.inventory.packages":              {Markers: []string{"GET /grc/inventory/packages"}},
 }
 
 func mcpDomainSurfaceCorpus(t *testing.T) string {

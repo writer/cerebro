@@ -97,6 +97,12 @@ func buildOperationRegistry() map[string]Operation {
 		expertRead("cerebro.vulnerabilities.list", "vulnerabilities", "normalized vulnerability observation page"),
 		expertRead("cerebro.vulnerabilities.summary", "vulnerabilities", "vulnerability counts by severity, source, and class"),
 		vulnerabilityIngest("cerebro.vulnerabilities.ingest"),
+		expertRead("cerebro.inventory.categories", "inventory", "inventory category counts with group"),
+		expertRead("cerebro.inventory.list", "inventory", "normalized inventory record page"),
+		expertRead("cerebro.inventory.facets", "inventory", "bounded inventory facet counts"),
+		expertRead("cerebro.inventory.get", "inventory", "normalized inventory record with vulnerability summary"),
+		expertRead("cerebro.inventory.vulnerable", "inventory", "vulnerable inventory record page with severity summaries"),
+		expertRead("cerebro.inventory.packages", "inventory", "package lookup with containing inventory records"),
 	}
 	registry := make(map[string]Operation, len(operations))
 	for _, operation := range operations {
@@ -240,7 +246,7 @@ func ToolsetForName(name string) string {
 		return "risk"
 	case strings.HasPrefix(name, "findings."), strings.HasPrefix(name, "evidence."), strings.HasPrefix(name, "investigation."):
 		return "findings"
-	case strings.HasPrefix(name, "assets."):
+	case strings.HasPrefix(name, "assets."), strings.HasPrefix(name, "inventory."):
 		return "assets"
 	case strings.HasPrefix(name, "assessments."):
 		return "assessments"

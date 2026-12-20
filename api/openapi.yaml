@@ -4869,9 +4869,24 @@ paths:
           schema:
             type: string
             enum: [not_required, known, candidate, required_missing, disputed, all]
+        - $ref: '#/components/parameters/inventoryProviderQuery'
+        - $ref: '#/components/parameters/inventoryAccountQuery'
+        - $ref: '#/components/parameters/inventoryRegionQuery'
+        - $ref: '#/components/parameters/inventoryServiceQuery'
+        - $ref: '#/components/parameters/inventoryResourceTypeQuery'
+        - $ref: '#/components/parameters/inventoryEnvironmentQuery'
+        - $ref: '#/components/parameters/inventoryProvenanceQuery'
+        - $ref: '#/components/parameters/inventoryVulnerableQuery'
+        - $ref: '#/components/parameters/inventoryMinSeverityQuery'
+        - $ref: '#/components/parameters/inventoryCVEQuery'
+        - $ref: '#/components/parameters/inventoryPackageQuery'
+        - $ref: '#/components/parameters/inventoryPURLQuery'
+        - $ref: '#/components/parameters/inventoryHasPackageQuery'
+        - $ref: '#/components/parameters/inventoryIncludeQuery'
+        - $ref: '#/components/parameters/inventoryCursorQuery'
       responses:
         '200':
-          description: Inventory asset list with risk, review disposition, accountability, and GRC purview state.
+          description: Inventory asset list with risk, review disposition, accountability, and GRC purview state. Normalized provider, account, region, service, resource type, environment, owner, tags, and provenance fields are additive. Filtered or expanded requests also return a page object describing the bounded scan.
   /grc/inventory/assets/detail:
     get:
       summary: Inventory asset detail
@@ -4887,9 +4902,80 @@ paths:
         - $ref: '#/components/parameters/runtimeIDQuery'
         - $ref: '#/components/parameters/sourceIDQuery'
         - $ref: '#/components/parameters/limitQuery'
+        - $ref: '#/components/parameters/inventoryIncludeQuery'
       responses:
         '200':
           description: Inventory asset overview, related findings, evidence, controls, tests, vulnerabilities, timeline, and recommended actions.
+  /grc/inventory/facets:
+    get:
+      summary: Inventory facets
+      tags:
+        - GRC
+      parameters:
+        - $ref: '#/components/parameters/tenantIDQuery'
+        - $ref: '#/components/parameters/sourceIDQuery'
+        - $ref: '#/components/parameters/inventorySurfaceQuery'
+        - name: category_id
+          in: query
+          schema:
+            type: string
+        - name: entity_type
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/inventoryProviderQuery'
+        - $ref: '#/components/parameters/inventoryAccountQuery'
+        - $ref: '#/components/parameters/inventoryRegionQuery'
+        - $ref: '#/components/parameters/inventoryServiceQuery'
+        - $ref: '#/components/parameters/inventoryResourceTypeQuery'
+        - $ref: '#/components/parameters/inventoryEnvironmentQuery'
+        - $ref: '#/components/parameters/inventoryProvenanceQuery'
+        - $ref: '#/components/parameters/inventoryVulnerableQuery'
+        - $ref: '#/components/parameters/inventoryMinSeverityQuery'
+        - $ref: '#/components/parameters/inventoryCVEQuery'
+        - $ref: '#/components/parameters/inventoryPackageQuery'
+        - $ref: '#/components/parameters/inventoryPURLQuery'
+        - $ref: '#/components/parameters/inventoryHasPackageQuery'
+      responses:
+        '200':
+          description: Bounded counts by provider, account, region, service, resource type, environment, provenance, vulnerable, and severity over the filtered inventory population, with scan and partial-facet markers.
+  /grc/inventory/packages:
+    get:
+      summary: Inventory package lookup
+      tags:
+        - GRC
+      parameters:
+        - $ref: '#/components/parameters/tenantIDQuery'
+        - $ref: '#/components/parameters/limitQuery'
+        - name: purl
+          in: query
+          description: Package URL. Either purl or name is required.
+          schema:
+            type: string
+        - name: name
+          in: query
+          description: Exact package name. Either purl or name is required.
+          schema:
+            type: string
+        - name: ecosystem
+          in: query
+          description: Package ecosystem used to narrow a name lookup.
+          schema:
+            type: string
+        - name: version
+          in: query
+          description: Installed version; records without matching version evidence are omitted.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Matching packages and the bounded set of inventory records that contain them.
+        '400':
+          description: Neither purl nor name was provided.
   /grc/questionnaire-runs:
     get:
       summary: Questionnaire runs
@@ -9454,6 +9540,97 @@ components:
       schema:
         type: string
         enum: [asset, component, signal, alias, raw_record, all]
+    inventoryProviderQuery:
+      name: provider
+      in: query
+      description: Normalized provider (for example aws, gcp, github, okta, kubernetes, sentinelone). Comma-separated values match any.
+      schema:
+        type: string
+    inventoryAccountQuery:
+      name: account
+      in: query
+      description: Normalized account, project, subscription, or organization. Comma-separated values match any.
+      schema:
+        type: string
+    inventoryRegionQuery:
+      name: region
+      in: query
+      description: Normalized region or location. Comma-separated values match any.
+      schema:
+        type: string
+    inventoryServiceQuery:
+      name: service
+      in: query
+      description: Normalized provider service. Comma-separated values match any.
+      schema:
+        type: string
+    inventoryResourceTypeQuery:
+      name: resource_type
+      in: query
+      description: Normalized resource type. Comma-separated values match any.
+      schema:
+        type: string
+    inventoryEnvironmentQuery:
+      name: environment
+      in: query
+      description: Environment from env, environment, or stage attributes and tags. Comma-separated values match any.
+      schema:
+        type: string
+    inventoryProvenanceQuery:
+      name: provenance
+      in: query
+      description: Provenance class. Records without provenance match unknown. Comma-separated values match any.
+      schema:
+        type: string
+    inventoryVulnerableQuery:
+      name: vulnerable
+      in: query
+      description: Keep only records with (true) or without (false) open vulnerability relations.
+      schema:
+        type: boolean
+    inventoryMinSeverityQuery:
+      name: min_severity
+      in: query
+      description: Keep only records whose highest open vulnerability severity is at least this level.
+      schema:
+        type: string
+        enum: [critical, high, medium, low]
+    inventoryCVEQuery:
+      name: cve
+      in: query
+      description: Vulnerability identifier (CVE or GHSA); returns records reached from that vulnerability.
+      schema:
+        type: string
+    inventoryPackageQuery:
+      name: package
+      in: query
+      description: Exact package name; returns records that contain the package.
+      schema:
+        type: string
+    inventoryPURLQuery:
+      name: purl
+      in: query
+      description: Package URL; returns records that contain the canonical package. A purl version narrows to records with that installed version.
+      schema:
+        type: string
+    inventoryHasPackageQuery:
+      name: has_package
+      in: query
+      description: Keep only records with (true) or without (false) contained packages.
+      schema:
+        type: boolean
+    inventoryIncludeQuery:
+      name: include
+      in: query
+      description: Comma-separated optional expansions. vulnerabilities adds a bounded per-record vulnerability summary.
+      schema:
+        type: string
+    inventoryCursorQuery:
+      name: cursor
+      in: query
+      description: Continuation cursor returned as page.next_cursor by a filtered inventory listing.
+      schema:
+        type: string
     limitQuery:
       name: limit
       in: query

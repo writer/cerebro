@@ -118,6 +118,25 @@ scope as the HTTP routes. Run requests are idempotent. The other assessment
 tools are read-only. Remediation remains a proposal and requires a separate
 call to `POST /grc/work-items` with `cerebro.findings.write`.
 
+## Inventory operations
+
+Set `X-Cerebro-MCP-Toolsets: assets` to expose the inventory tools alongside
+the asset tools. All inventory tools are read-only and require security read.
+
+| Tool | HTTP equivalent | Result |
+| --- | --- | --- |
+| `cerebro.inventory.categories` | `GET /grc/inventory/categories` | Category counts with their inventory group |
+| `cerebro.inventory.list` | `GET /grc/inventory/assets` | Normalized records filtered by provider, account, region, service, resource type, environment, provenance, vulnerability, CVE, package, or purl |
+| `cerebro.inventory.facets` | `GET /grc/inventory/facets` | Bounded facet counts under the same filters |
+| `cerebro.inventory.get` | `GET /grc/inventory/assets/detail` | One record with its vulnerability summary |
+| `cerebro.inventory.vulnerable` | `GET /grc/inventory/assets` | Records with open vulnerabilities and severity summaries |
+| `cerebro.inventory.packages` | `GET /grc/inventory/packages` | Packages by purl or exact name and the records that contain them |
+
+Omitted `surface` covers all inventory records, matching the HTTP routes. Pass
+`surface=asset` for reviewable assets only. Filtered list requests scan a
+bounded number of catalog pages; continue with `page.next_cursor` and treat
+`page.scan_truncated` or `partial` as an incomplete answer.
+
 ## Tool/domain parity
 
 MCP tools are adapters over existing Cerebro domain surfaces, not a parallel
