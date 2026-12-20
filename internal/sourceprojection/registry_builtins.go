@@ -5535,5 +5535,6 @@ var builtinRegistry = &Registry{projectors: map[string]ProjectFunc{
 
 func init() {
 	registerCatalogRuntimeProjectors(builtinRegistry.projectors)
+	registerAWSProvenanceProjectors(builtinRegistry.projectors)
 	registerRustAuthoritativeProjectors(builtinRegistry.projectors)
 }

@@ -1162,7 +1162,7 @@ func projectedIncomingObservationIsNewer(existing map[string]string, incoming ma
 
 func projectedAttributeCoupledToObservationTime(key string) bool {
 	switch key {
-	case "action", "actor_type", "classification", "client_ip", "event_id", "event_type", "grant_type", "incident_status", "mitigation_status", "oauth_event_category", "outcome_reason", "outcome_result", "programmatic_access_type", "source_event_id", "source_runtime_id", "transaction_id", "transport_protocol_name":
+	case "action", "actor_class", "actor_id", "actor_type", "change_type", "classification", "client_ip", "event_id", "event_name", "event_type", "grant_type", "incident_status", "mitigation_status", "oauth_event_category", "outcome_reason", "outcome_result", "programmatic_access_type", "source_event_id", "source_ip_class", "source_runtime_id", "transaction_id", "transport_protocol_name", "user_agent_class", "web_identity_provider":
 		return true
 	default:
 		return false

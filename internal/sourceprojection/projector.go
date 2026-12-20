@@ -39,6 +39,10 @@ const (
 	relationCanAdmin           = fabriccontract.RelationCanAdmin
 	relationCanImpersonate     = fabriccontract.RelationCanImpersonate
 	relationCanReach           = fabriccontract.RelationCanReach
+	relationChangedBy          = fabriccontract.RelationChangedBy
+	relationDeployedFrom       = fabriccontract.RelationDeployedFrom
+	relationManagedBy          = fabriccontract.RelationManagedBy
+	relationTrustsRepository   = fabriccontract.RelationTrustsRepository
 	relationContains           = fabriccontract.RelationContains
 	relationConfersCapability  = fabriccontract.RelationConfersCapability
 	relationDependsOn          = fabriccontract.RelationDependsOn

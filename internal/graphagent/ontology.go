@@ -106,6 +106,13 @@ var canonicalGraphOntology = GraphOntology{
 			Examples:    []string{"urn:cerebro:writer:github_code_repository:1"},
 		},
 		{
+			Type:        fabriccontract.EntityTypeIaCStack,
+			Description: "Infrastructure-as-code stack (Pulumi, Terraform, CloudFormation/CDK) recovered from provider tags or CloudFormation stacks; tool, name, project, account, and region are stored in attributes_json.",
+			Aliases:     []string{"iac stack", "pulumi stack", "terraform workspace", "cloudformation stack", "cdk stack"},
+			Properties:  []string{"urn", "label", "source_id", "attributes_json"},
+			Examples:    []string{"urn:cerebro:writer:iac_stack:pulumi:111122223333:payments:prod"},
+		},
+		{
 			Type:        fabriccontract.EntityTypeIdentityEmail,
 			Description: "Canonical email identity anchors linked from concrete principals through represents_identity.",
 			Aliases:     []string{"email identity", "canonical email", "identity email", "principal email"},
@@ -316,6 +323,34 @@ var canonicalGraphOntology = GraphOntology{
 			Aliases:     []string{"HAS_EVIDENCE", "evidence", "source evidence", "coverage evidence"},
 			FromTypes:   []string{"*"},
 			ToTypes:     []string{"runtime_evidence", "evidence", mitre.AttackDataComponentEntityType},
+		},
+		{
+			Relation:    fabriccontract.RelationManagedBy,
+			Description: "Edge from a cloud resource to the IaC stack whose provider tags claim it.",
+			Aliases:     []string{"MANAGED_BY", "managed by", "iac managed"},
+			FromTypes:   []string{"*"},
+			ToTypes:     []string{fabriccontract.EntityTypeIaCStack},
+		},
+		{
+			Relation:    fabriccontract.RelationDeployedFrom,
+			Description: "Edge from an IaC stack to the GitHub repository it is deployed from, when tags or stack metadata name the repository.",
+			Aliases:     []string{"DEPLOYED_FROM", "deployed from", "source repository"},
+			FromTypes:   []string{fabriccontract.EntityTypeIaCStack},
+			ToTypes:     []string{fabriccontract.EntityTypeGithubCodeRepository},
+		},
+		{
+			Relation:    fabriccontract.RelationTrustsRepository,
+			Description: "Edge from a cloud role to a GitHub repository its OIDC trust policy allows; refs, environments, and wildcard flags are edge attributes.",
+			Aliases:     []string{"TRUSTS_REPOSITORY", "github oidc trust", "trusts repository"},
+			FromTypes:   []string{"*"},
+			ToTypes:     []string{fabriccontract.EntityTypeGithubCodeRepository},
+		},
+		{
+			Relation:    fabriccontract.RelationChangedBy,
+			Description: "Edge from a cloud resource to the principal whose CloudTrail write last changed it; actor_class, event_name, and at are edge attributes.",
+			Aliases:     []string{"CHANGED_BY", "changed by", "modified by", "last changed by"},
+			FromTypes:   []string{"*"},
+			ToTypes:     []string{"*"},
 		},
 		{
 			Relation:    fabriccontract.RelationAssociatedWith,
