@@ -59,6 +59,8 @@ func buildOperationRegistry() map[string]Operation {
 		expertRead("cerebro.evidence.get", "findings", "finding evidence record"),
 		taskRead("cerebro.assets.search", "graph", "asset search results"),
 		expertRead("cerebro.assets.get", "graph", "asset record"),
+		expertRead("cerebro.provenance.summary", "graph", "GitOps provenance summary"),
+		expertRead("cerebro.provenance.explain", "graph", "resource provenance explanation"),
 		expertRead("cerebro.compliance_assessments.get", "compliance", "immutable assessment snapshot and optional governed lens"),
 		expertRead("cerebro.compliance_controls.explain", "compliance", "snapshot-bound control result explanation"),
 		expertRead("cerebro.compliance_work.list", "compliance", "canonical compliance work page"),

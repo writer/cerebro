@@ -4890,6 +4890,53 @@ paths:
       responses:
         '200':
           description: Inventory asset overview, related findings, evidence, controls, tests, vulnerabilities, timeline, and recommended actions.
+  /grc/inventory/provenance/summary:
+    get:
+      summary: Inventory GitOps provenance summary
+      description: Classifies a bounded page of cloud resources by how they were built and rolls them up by account and IaC stack.
+      tags:
+        - GRC
+      parameters:
+        - $ref: '#/components/parameters/tenantIDQuery'
+        - $ref: '#/components/parameters/limitQuery'
+        - name: account
+          in: query
+          description: Cloud account identifier to restrict the rollup to.
+          schema:
+            type: string
+        - name: provider
+          in: query
+          description: Cloud provider key. Defaults to aws.
+          schema:
+            type: string
+        - name: tool
+          in: query
+          schema:
+            type: string
+            enum: [pulumi, terraform, cloudformation, cdk, github_actions, console, cli, unknown]
+        - name: class
+          in: query
+          schema:
+            type: string
+            enum: [gitops, iac_unattributed, manual, unknown]
+      responses:
+        '200':
+          description: Provenance totals by class and tool, per-account and per-stack counts, and completeness flags for every bounded read.
+  /grc/inventory/provenance/explain:
+    get:
+      summary: Inventory resource provenance explanation
+      tags:
+        - GRC
+      parameters:
+        - name: urn
+          in: query
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/tenantIDQuery'
+      responses:
+        '200':
+          description: Provenance class, tool, stack, repository, and the IaC stack, change, and repository-trust evidence behind the classification.
   /grc/questionnaire-runs:
     get:
       summary: Questionnaire runs

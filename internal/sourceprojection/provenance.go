@@ -87,6 +87,7 @@ func addAWSIaCStackProjections(entities map[string]*ports.ProjectedEntity, links
 	if stackURN == "" {
 		return
 	}
+	addProjectedAttribute(resource.Attributes, "iac_stack_urn", stackURN)
 	stackTool := marker.Tool
 	if stackTool == provenance.ToolCDK {
 		stackTool = provenance.ToolCloudFormation

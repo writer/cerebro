@@ -41,7 +41,7 @@ func TestProjectAWSPulumiTaggedResourceLinksIaCStackAndRepository(t *testing.T) 
 		t.Fatalf("resource %s missing", resourceURN)
 	}
 	for key, want := range map[string]string{
-		"iac_tool": "pulumi", "iac_stack": "payments/prod", "iac_repository": "github.com/example-org/infra",
+		"iac_tool": "pulumi", "iac_stack": "payments/prod", "iac_repository": "github.com/example-org/infra", "iac_stack_urn": stackURN,
 	} {
 		if got := resource.Attributes[key]; got != want {
 			t.Fatalf("resource %s = %q, want %q", key, got, want)
@@ -140,7 +140,7 @@ func TestProjectAWSRoleTrustLinksConcreteGitHubRepositories(t *testing.T) {
 			Attributes: map[string]string{
 				"domain": "111122223333", "path_type": "assume_role_trust", "relationship": "can_assume",
 				"principal_arn": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com",
-				"role_id": roleARN, "role_name": "deploy", "statement_sid": "GitHub",
+				"role_id":       roleARN, "role_name": "deploy", "statement_sid": "GitHub",
 				"subject_id": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com", "subject_type": "federated",
 				"target_arn": roleARN, "target_id": roleARN, "target_name": "deploy", "target_type": "role",
 				"oidc_provider": "github_actions", "oidc_provider_host": "token.actions.githubusercontent.com", "oidc_audiences": "sts.amazonaws.com",
@@ -191,7 +191,7 @@ func TestProjectAWSCloudTrailWriteLinksChangedResourceToIssuingRole(t *testing.T
 		"event_name": "PutBucketPolicy", "event_type": "PutBucketPolicy", "event_source": "s3.amazonaws.com",
 		"session_issuer_arn": "arn:aws:iam::111122223333:role/deploy", "session_issuer_type": "Role",
 		"web_identity_provider": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com",
-		"user_agent": "aws-sdk-go-v2/1.0", "source_ip_class": "external",
+		"user_agent":            "aws-sdk-go-v2/1.0", "source_ip_class": "external",
 		"changed_resources": `[{"type":"AWS::S3::Bucket","id":"example-data"},{"type":"AWS::Lambda::Function","id":"arn:aws:lambda:us-east-1:111122223333:function:worker:live"},{"type":"AWS::Unknown::Thing","id":"x"}]`,
 	}))
 	roleURN := "urn:cerebro:writer:aws_role:arn:aws:iam::111122223333:role/deploy"
