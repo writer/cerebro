@@ -3927,6 +3927,7 @@ func iamRoleTrustEvent(settings settings, trust iamRoleTrust) (*primitives.Event
 		"target_type":          "role",
 		"trust_action":         strings.Join(stringList(trust.Statement.Action), ","),
 	}
+	awsevidence.AddRoleTrustOIDCAttributes(attributes, trust.PrincipalType, trust.Principal, trust.Statement.Condition)
 	payload, err := json.Marshal(map[string]any{"account_id": settings.accountID, "role": trust.Role, "statement": trust.Statement, "principal": trust.Principal})
 	if err != nil {
 		return nil, err
@@ -4136,10 +4137,7 @@ func publicEndpointEvent(settings settings, endpoint awsPublicEndpoint) (*primit
 }
 
 func cloudTrailEvent(settings settings, event cloudtrailtypes.Event) (*primitives.Event, error) {
-	detail := cloudTrailDetail{}
-	if raw := awssdk.ToString(event.CloudTrailEvent); raw != "" {
-		_ = json.Unmarshal([]byte(raw), &detail)
-	}
+	detail := awsevidence.ParseCloudTrailDetail(awssdk.ToString(event.CloudTrailEvent))
 	resourceID, resourceType := cloudTrailResource(event, detail)
 	actor := cloudTrailActor(event, detail)
 	attributes := map[string]string{
@@ -4156,7 +4154,7 @@ func cloudTrailEvent(settings settings, event cloudtrailtypes.Event) (*primitive
 		"resource_type":      resourceType,
 		"source_ip":          detail.SourceIPAddress,
 	}
-	awsevidence.AddCloudTrailECSAttributes(attributes, awssdk.ToString(event.CloudTrailEvent))
+	awsevidence.AddCloudTrailAttributes(attributes, awssdk.ToString(event.CloudTrailEvent))
 	payload, err := json.Marshal(map[string]any{"account_id": settings.accountID, "event": event, "detail": detail})
 	if err != nil {
 		return nil, err

@@ -23,6 +23,7 @@ const (
 	RelationCanImpersonate     = "can_impersonate"
 	RelationCanPerform         = "can_perform"
 	RelationCanReach           = "can_reach"
+	RelationChangedBy          = "changed_by"
 	RelationCitedBy            = "cited_by"
 	RelationCites              = "cites"
 	RelationClosed             = "closed"
@@ -31,6 +32,7 @@ const (
 	RelationConfersCapability  = "confers_capability"
 	RelationContains           = "contains"
 	RelationDependsOn          = "depends_on"
+	RelationDeployedFrom       = "deployed_from"
 	RelationEvaluates          = "evaluates"
 	RelationEvidenceFor        = "evidence_for"
 	RelationExecutedAs         = "executed_as"
@@ -45,6 +47,7 @@ const (
 	RelationHasEvidence        = "has_evidence"
 	RelationHasFinding         = "has_finding"
 	RelationHasIdentifier      = "has_identifier"
+	RelationManagedBy          = "managed_by"
 	RelationMappedToControl    = "mapped_to_control"
 	RelationMemberOf           = "member_of"
 	RelationObserved           = "observed"
@@ -73,6 +76,7 @@ const (
 	RelationTestedBy           = "tested_by"
 	RelationTrackedBy          = "tracked_by"
 	RelationTracks             = "tracks"
+	RelationTrustsRepository   = "trusts_repository"
 	RelationVerifiedBy         = "verified_by"
 	RelationVerifies           = "verifies"
 )
@@ -127,6 +131,7 @@ func buildRelationRegistry() map[string]RelationDefinition {
 		RelationHasContext, RelationHasDNSRecord, RelationHasIdentifier, RelationMemberOf,
 		RelationOwnedBy, RelationRepresents, RelationRepresentsIdentity, RelationResolvesTo,
 		RelationRunsAs, RelationSameActor, RelationSupports, RelationTaggedAs, RelationTargeted,
+		RelationChangedBy, RelationDeployedFrom, RelationManagedBy, RelationTrustsRepository,
 	}
 	for _, name := range projected {
 		registry[name] = RelationDefinition{

@@ -160,7 +160,7 @@ func TestRetiredProviderInternalPackagesStayDeleted(t *testing.T) {
 // source grows, move shared behavior into the Source CDK instead of raising it.
 var grandfatheredSourcePackageLOCBudgets = map[string]int{
 	"aurelius":        619,
-	"aws":             19046,
+	"aws":             19044,
 	"azure":           2858,
 	"cosmo":           1006,
 	"gcp":             2130,

@@ -2,7 +2,6 @@ package awsevidence
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"path"
 	"strconv"
@@ -61,27 +60,35 @@ func ListTaskDefinitions(ctx context.Context, client taskDefinitionClient, curso
 }
 
 type CloudTrailDetail struct {
-	EventName         string                  `json:"eventName"`
-	EventTime         string                  `json:"eventTime"`
-	SourceIPAddress   string                  `json:"sourceIPAddress"`
-	UserIdentity      CloudTrailUserIdentity  `json:"userIdentity"`
-	Resources         []CloudTrailResourceRef `json:"resources"`
-	RequestParameters ecsRequest              `json:"requestParameters"`
-	ResponseElements  ecsResponse             `json:"responseElements"`
+	EventName                    string                  `json:"eventName"`
+	EventTime                    string                  `json:"eventTime"`
+	EventSource                  string                  `json:"eventSource,omitempty"`
+	AWSRegion                    string                  `json:"awsRegion,omitempty"`
+	SourceIPAddress              string                  `json:"sourceIPAddress"`
+	UserAgent                    string                  `json:"userAgent,omitempty"`
+	ReadOnly                     *bool                   `json:"readOnly,omitempty"`
+	SessionCredentialFromConsole string                  `json:"sessionCredentialFromConsole,omitempty"`
+	UserIdentity                 CloudTrailUserIdentity  `json:"userIdentity"`
+	Resources                    []CloudTrailResourceRef `json:"resources"`
+	RequestParameters            ecsRequest              `json:"requestParameters"`
+	ResponseElements             ecsResponse             `json:"responseElements"`
 }
 
 type CloudTrailUserIdentity struct {
-	Type        string `json:"type"`
-	PrincipalID string `json:"principalId"`
-	Arn         string `json:"arn"`
-	UserName    string `json:"userName"`
+	Type           string                    `json:"type"`
+	PrincipalID    string                    `json:"principalId"`
+	Arn            string                    `json:"arn"`
+	UserName       string                    `json:"userName"`
+	InvokedBy      string                    `json:"invokedBy,omitempty"`
+	SessionContext *CloudTrailSessionContext `json:"sessionContext,omitempty"`
 }
 
 type CloudTrailResourceRef struct {
-	ARN      string `json:"ARN"`
-	ARNLower string `json:"arn"`
-	Name     string `json:"resourceName"`
-	Type     string `json:"resourceType"`
+	ARN          string `json:"ARN"`
+	ARNLower     string `json:"arn"`
+	Name         string `json:"resourceName"`
+	Type         string `json:"resourceType"`
+	ResourceType string `json:"type,omitempty"`
 }
 
 type ecsRequest struct {
@@ -125,11 +132,7 @@ type ecsSecretRef struct {
 	Name string `json:"name"`
 }
 
-func AddCloudTrailECSAttributes(attributes map[string]string, raw string) {
-	detail := CloudTrailDetail{}
-	if strings.TrimSpace(raw) == "" || json.Unmarshal([]byte(raw), &detail) != nil {
-		return
-	}
+func addCloudTrailECSAttributes(attributes map[string]string, detail CloudTrailDetail) {
 	switch strings.TrimSpace(first(detail.EventName, attributes["event_type"])) {
 	case "RegisterTaskDefinition":
 		definition := detail.ResponseElements.TaskDefinition

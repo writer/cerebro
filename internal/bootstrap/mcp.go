@@ -614,6 +614,10 @@ func (app *App) mcpToolStructuredContent(r *http.Request, name string, args map[
 		return app.mcpSearchAssets(r, args)
 	case "cerebro.assets.get":
 		return app.mcpGetAsset(r, args)
+	case "cerebro.provenance.summary":
+		return app.mcpProvenanceSummary(r, args)
+	case "cerebro.provenance.explain":
+		return app.mcpProvenanceExplain(r, args)
 	case "cerebro.compliance_assessments.get":
 		return app.mcpComplianceAssessmentGet(r, args)
 	case "cerebro.compliance_controls.explain":
@@ -2447,6 +2451,31 @@ func mcpTools() []mcpTool {
 			}, []string{"urn"}),
 			OutputSchema: mcpOutputSchema(map[string]any{"asset": map[string]any{"type": "object"}}),
 			Annotations:  mcpReadOnlyAnnotations("Get Asset"),
+		},
+		{
+			Name:        "cerebro.provenance.summary",
+			Title:       "Summarize GitOps Provenance",
+			Description: "Roll up cloud resources by account and IaC stack with counts by provenance class (gitops, iac_unattributed, manual, unknown) and tool.",
+			InputSchema: mcpObjectSchema(map[string]any{
+				"tenant_id": map[string]any{"type": "string"},
+				"account":   map[string]any{"type": "string"},
+				"provider":  map[string]any{"type": "string"},
+				"tool":      map[string]any{"type": "string", "enum": []string{"pulumi", "terraform", "cloudformation", "cdk", "github_actions", "console", "cli", "unknown"}},
+				"class":     map[string]any{"type": "string", "enum": []string{"gitops", "iac_unattributed", "manual", "unknown"}},
+				"limit":     mcpLimitSchema(maxMCPProvenanceLimit, "resources"),
+			}, nil),
+			OutputSchema: mcpOutputSchema(map[string]any{"summary": map[string]any{"type": "object"}}),
+			Annotations:  mcpReadOnlyAnnotations("Summarize GitOps Provenance"),
+		},
+		{
+			Name:        "cerebro.provenance.explain",
+			Title:       "Explain Resource Provenance",
+			Description: "Explain how one cloud resource was built: IaC stack, deploying repository, attributed changes, and the resulting provenance class.",
+			InputSchema: mcpObjectSchema(map[string]any{
+				"urn": map[string]any{"type": "string"},
+			}, []string{"urn"}),
+			OutputSchema: mcpOutputSchema(map[string]any{"explanation": map[string]any{"type": "object"}}),
+			Annotations:  mcpReadOnlyAnnotations("Explain Resource Provenance"),
 		},
 		{
 			Name:        "cerebro.compliance_assessments.get",

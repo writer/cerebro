@@ -1,7 +1,7 @@
 {
   "schema_version": "cerebro.rustcarve.projection-batch-plan/v1",
   "tool_revision": "cerebro.rustcarve/v2",
-  "input_digest_sha256": "4d17256ef433ecda7e419e9e83f27e26bb7d82ba2762c686f6038518d3e165a5",
+  "input_digest_sha256": "ca27c634c4a678a9d59d3787cba1e64c694d64b0f03b6d144330bbcec31149f6",
   "eligible_sources": 73,
   "eligible_families": 514,
   "candidate_sources": 0,

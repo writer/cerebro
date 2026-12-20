@@ -83,6 +83,13 @@ export const operatorNavLinks: NavigationEntry[] = [
     keywords: group.keywords,
   })),
   {
+    label: "Provenance",
+    href: "/inventory/provenance",
+    description: "Which cloud resources come from GitOps, IaC, or changes made by hand.",
+    section: "Operator",
+    keywords: ["provenance", "gitops", "iac", "pulumi", "terraform", "cloudformation", "cdk", "github actions", "oidc", "drift", "clickops", "manual changes"],
+  },
+  {
     label: "Attack Graphs",
     href: "/explore",
     description: "Trace attack paths and simulate fixes.",

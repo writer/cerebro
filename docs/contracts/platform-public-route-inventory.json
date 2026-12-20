@@ -9,29 +9,29 @@
     "gen/cerebro/v1/cerebrov1connect/bootstrap.connect.go"
   ],
   "summary": {
-    "http_routes": 341,
+    "http_routes": 343,
     "connect_mounts": 1,
     "connect_rpcs": 47,
     "by_surface": {
       "bridged-to-rust-authority": 22,
-      "protected": 349,
+      "protected": 351,
       "public-exempt": 15,
       "rust-authority": 3
     },
     "by_authority_owner": {
       "bridged-to-rust-authority": 22,
-      "go-compatibility": 364,
+      "go-compatibility": 366,
       "rust-authority": 3
     },
     "by_auth_class": {
       "api-key-bearer-or-oauth": 2,
-      "api-key-or-bearer": 324,
+      "api-key-or-bearer": 326,
       "connect-api-key-or-bearer": 48,
       "public-exempt": 15
     },
     "by_contract_source": {
       "MCP schema": 2,
-      "OpenAPI": 339,
+      "OpenAPI": 341,
       "proto": 48
     },
     "deprecated_surfaces": 0
@@ -1732,6 +1732,30 @@
       "kind": "http",
       "method": "GET",
       "path": "/grc/inventory/categories",
+      "surface": "protected",
+      "authority_owner": "go-compatibility",
+      "owner": "grc",
+      "auth_class": "api-key-or-bearer",
+      "tenant_scope_rule": "tenant-id-required",
+      "contract_source": "OpenAPI"
+    },
+    {
+      "identity": "GET /grc/inventory/provenance/explain",
+      "kind": "http",
+      "method": "GET",
+      "path": "/grc/inventory/provenance/explain",
+      "surface": "protected",
+      "authority_owner": "go-compatibility",
+      "owner": "grc",
+      "auth_class": "api-key-or-bearer",
+      "tenant_scope_rule": "tenant-id-required",
+      "contract_source": "OpenAPI"
+    },
+    {
+      "identity": "GET /grc/inventory/provenance/summary",
+      "kind": "http",
+      "method": "GET",
+      "path": "/grc/inventory/provenance/summary",
       "surface": "protected",
       "authority_owner": "go-compatibility",
       "owner": "grc",
