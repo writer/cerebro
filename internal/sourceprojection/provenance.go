@@ -291,11 +291,14 @@ func addAWSChangedByProjections(entities map[string]*ports.ProjectedEntity, link
 	}
 }
 
-// awsChangePrincipalURN attributes assumed-role writes to the issuing role so
-// CI changes meet the role's trusts_repository edges; other actors reuse the
-// audit actor URN already projected for the event.
+// awsChangePrincipalURN builds the changed_by principal only from provider
+// ARNs: assumed-role writes go to the issuing role so CI changes meet the
+// role's trusts_repository edges, and other actors use the actor ARN in the
+// same URN form the CloudTrail audit projection already emits for the event.
+// Emails, user names, and alternate IDs stay attributes and never feed the
+// URN, so actors without an ARN are not attributed.
 func awsChangePrincipalURN(entities map[string]*ports.ProjectedEntity, tenant string, event *cerebrov1.EventEnvelope, attributes map[string]string) string {
-	if issuer := strings.TrimSpace(attributes["session_issuer_arn"]); strings.Contains(issuer, ":role/") {
+	if issuer := strings.TrimSpace(attributes["session_issuer_arn"]); strings.HasPrefix(issuer, "arn:") && strings.Contains(issuer, ":role/") {
 		roleURN := identityPrincipalURN(tenant, "aws", "role", issuer, "")
 		if roleURN == "" {
 			return ""
@@ -307,12 +310,13 @@ func awsChangePrincipalURN(entities map[string]*ports.ProjectedEntity, tenant st
 		})
 		return roleURN
 	}
-	actorEmail := firstNonEmpty(attributes["actor_email"], attributes["email"])
-	actorIdentifier := firstNonEmpty(actorEmail, attributes["actor_alternate_id"])
-	actorID := firstNonEmpty(attributes["actor_id"], actorIdentifier)
-	actorURN := identityUserURN(tenant, "aws", actorID, actorIdentifier)
-	if isAWSAssumedRoleActor(awsIdentityProfile, attributes["actor_type"], actorID) {
-		actorURN = projectionURN(tenant, "aws_assumed_role_session", actorID)
+	actorARN := strings.TrimSpace(attributes["actor_id"])
+	if !strings.HasPrefix(actorARN, "arn:") {
+		return ""
+	}
+	actorURN := identityUserURN(tenant, "aws", actorARN, "")
+	if isAWSAssumedRoleActor(awsIdentityProfile, attributes["actor_type"], actorARN) {
+		actorURN = projectionURN(tenant, "aws_assumed_role_session", actorARN)
 	}
 	if entities[actorURN] == nil {
 		return ""

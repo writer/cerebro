@@ -246,6 +246,50 @@ func TestProjectAWSCloudTrailSkipsReadsAndServiceActors(t *testing.T) {
 	}
 }
 
+func TestProjectAWSCloudTrailIAMUserWriteUsesActorARN(t *testing.T) {
+	userARN := "arn:aws:iam::111122223333:user/example-operator"
+	state := projectProvenanceEvents(t, cloudTrailWrite("ct-iam-user", map[string]string{
+		"actor_id": userARN, "actor_type": "IAMUser", "actor_email": "operator@example.com",
+		"actor_alternate_id": "example-operator", "event_name": "PutBucketPolicy", "user_agent": "aws-cli/2.15.0",
+		"changed_resources": `[{"type":"AWS::S3::Bucket","id":"example-data"}]`,
+	}))
+	bucketURN := "urn:cerebro:writer:aws_s3_bucket:arn:aws:s3:::example-data"
+	userURN := "urn:cerebro:writer:aws_user:" + userARN
+	assertProjectedEntityType(t, state, userURN, "aws.user")
+	assertProjectedLinkAttribute(t, state, bucketURN, relationChangedBy, userURN, "actor_class", "human_iam_user")
+	assertProjectedLinkAttribute(t, state, bucketURN, relationChangedBy, userURN, "actor_id", userARN)
+	for key, link := range state.links {
+		if link.Relation == relationChangedBy && link.ToURN != userURN {
+			t.Fatalf("changed_by must target the ARN-derived principal, got %s", key)
+		}
+	}
+}
+
+func TestProjectAWSCloudTrailWriteWithoutPrincipalARNIsNotAttributed(t *testing.T) {
+	state := projectProvenanceEvents(t, cloudTrailWrite("ct-no-arn", map[string]string{
+		"actor_id": "example-operator", "actor_type": "IAMUser", "actor_email": "operator@example.com",
+		"actor_alternate_id": "example-operator", "event_name": "PutBucketPolicy",
+		"changed_resources": `[{"type":"AWS::S3::Bucket","id":"example-data"}]`,
+	}))
+	for key, link := range state.links {
+		if link.Relation == relationChangedBy {
+			t.Fatalf("display identifiers must not produce a changed_by principal: %s", key)
+		}
+	}
+}
+
+func TestProjectAWSCloudTrailAssumedRoleWithoutIssuerUsesSessionARN(t *testing.T) {
+	sessionARN := "arn:aws:sts::111122223333:assumed-role/deploy/session-1"
+	state := projectProvenanceEvents(t, cloudTrailWrite("ct-session", map[string]string{
+		"actor_id": sessionARN, "actor_type": "AssumedRole", "actor_email": "deploy@example.com",
+		"event_name": "PutBucketPolicy", "changed_resources": `[{"type":"AWS::S3::Bucket","id":"example-data"}]`,
+	}))
+	bucketURN := "urn:cerebro:writer:aws_s3_bucket:arn:aws:s3:::example-data"
+	sessionURN := "urn:cerebro:writer:aws_assumed_role_session:" + sessionARN
+	assertProjectedEntityType(t, state, sessionURN, "aws.assumed_role_session")
+	assertProjectedLink(t, state, bucketURN, relationChangedBy, sessionURN)
+}
+
 func TestAWSChangedResourceURNRejectsAmbiguousIdentifiers(t *testing.T) {
 	for _, tt := range []struct {
 		name, kind, id, want string
