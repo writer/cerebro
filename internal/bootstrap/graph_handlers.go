@@ -12,6 +12,7 @@ import (
 	"github.com/writer/cerebro/internal/graphquery"
 	"github.com/writer/cerebro/internal/graphstore"
 	knowledgetransport "github.com/writer/cerebro/internal/knowledge/transport"
+	"github.com/writer/cerebro/internal/sourcehttp/attackpaths"
 	"github.com/writer/cerebro/internal/workflowprojection"
 )
 
@@ -434,4 +435,16 @@ func (a *App) handleCheckGraphIngestHealth(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeProtoJSON(w, http.StatusOK, graphIngestHealthResponse(result))
+}
+
+func (a *App) attackPaths() attackpaths.Handler {
+	return attackpaths.NewHandler(a.graphQueryService, a.deps.StateStore, attackpaths.Scope{AuthorizeTenant: authorizeTenantID, ResolveTenant: effectiveTenantFilter, AuthorizeURN: authorizeCerebroURNTenant}, writeGraphQueryError)
+}
+
+func (a *App) mcpAttackPaths(r *http.Request, name string, args map[string]any) (any, error) {
+	value, limit, err := a.attackPaths().CallTool(r.Context(), name, args)
+	if err != nil || limit == 0 {
+		return value, err
+	}
+	return mcpAddResponseMetadata(value, mcpResponseMetadata(limit, mcpMapArrayCount(value, "paths"), nil)), nil
 }
