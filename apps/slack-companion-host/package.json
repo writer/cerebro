@@ -34,15 +34,15 @@
     }
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "3.1121.0",
-    "@aws-sdk/lib-dynamodb": "3.1121.0",
-    "@slack/bolt": "5.0.0",
+    "@aws-sdk/client-dynamodb": "3.1194.0",
+    "@aws-sdk/lib-dynamodb": "3.1194.0",
+    "@slack/bolt": "5.2.1",
     "@writer/cerebro-sdk": "0.1.0",
     "@writer/cerebro-slack-companion": "0.1.0"
   },
   "devDependencies": {
-    "@slack/types": "3.1.0",
-    "@types/node": "^26.4.0",
-    "typescript": "^7.0.2"
+    "@slack/types": "3.6.0",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }
